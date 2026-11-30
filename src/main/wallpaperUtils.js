@@ -396,7 +396,7 @@ export function normalizePromptChromeBounds(params, monitorWidth = 1920, monitor
         normSuspendY1 = Math.max(0, Math.min(1, suspendBounds.y1));
         normSuspendY2 = Math.max(0, Math.min(1, suspendBounds.y2));
     } else {
-        const fallbackSuspendCenterX = 0.50 - (76 / monitorWidth);
+        const fallbackSuspendCenterX = 0.50 + (76 / monitorWidth);
         normSuspendX1 = Math.max(0, Math.min(1, fallbackSuspendCenterX - csaHalfW));
         normSuspendX2 = Math.max(0, Math.min(1, fallbackSuspendCenterX + csaHalfW));
         normSuspendY1 = Math.max(0, Math.min(1, csaFallbackY - csaHalfH));
@@ -434,7 +434,7 @@ export function normalizePromptChromeBounds(params, monitorWidth = 1920, monitor
         normPowerOffY1 = Math.max(0, Math.min(1, powerOffBounds.y1));
         normPowerOffY2 = Math.max(0, Math.min(1, powerOffBounds.y2));
     } else {
-        const fallbackPowerOffCenterX = 0.50 + (76 / monitorWidth);
+        const fallbackPowerOffCenterX = 0.50 - (76 / monitorWidth);
         normPowerOffX1 = Math.max(0, Math.min(1, fallbackPowerOffCenterX - csaHalfW));
         normPowerOffX2 = Math.max(0, Math.min(1, fallbackPowerOffCenterX + csaHalfW));
         normPowerOffY1 = Math.max(0, Math.min(1, csaFallbackY - csaHalfH));
