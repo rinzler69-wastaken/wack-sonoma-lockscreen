@@ -26,6 +26,7 @@ class UnlockSequenceController {
         this._extension = extension;
         this.state = UnlockSequenceState.IDLE;
         this._sessionModeOverridden = false;
+        this.preparationTimeoutId = null;
         this.finishTimeoutId = null;
         this.finishFallbackId = null;
         this.windowFadeContainer = null;
@@ -38,15 +39,7 @@ class UnlockSequenceController {
             ? global.wack_window_snapshots.splice(0)
             : [];
 
-        if (this.finishTimeoutId) {
-            GLib.source_remove(this.finishTimeoutId);
-            this.finishTimeoutId = null;
-        }
-
-        if (this.finishFallbackId) {
-            GLib.source_remove(this.finishFallbackId);
-            this.finishFallbackId = null;
-        }
+        this._cancelPendingTimers();
 
         if (this.windowFadeContainer) {
             this.windowFadeContainer.destroy();
@@ -60,8 +53,8 @@ class UnlockSequenceController {
             panel.ease({ opacity: 0, duration: CUPERTINO_UNLOCK_PANEL_FADE, mode: Clutter.AnimationMode.EASE_OUT_QUAD });
         }
 
-        this.finishTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, CUPERTINO_UNLOCK_TSO_DELAY, () => {
-            this.finishTimeoutId = null;
+        this.preparationTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, CUPERTINO_UNLOCK_TSO_DELAY, () => {
+            this.preparationTimeoutId = null;
             this.state = UnlockSequenceState.SNAPSHOT_ANIMATING;
             this._extension._themeManager.tempSessionModeOverride();
             this._sessionModeOverridden = true;
@@ -208,15 +201,7 @@ class UnlockSequenceController {
     }
 
     abort() {
-        if (this.finishTimeoutId) {
-            GLib.source_remove(this.finishTimeoutId);
-            this.finishTimeoutId = null;
-        }
-
-        if (this.finishFallbackId) {
-            GLib.source_remove(this.finishFallbackId);
-            this.finishFallbackId = null;
-        }
+        this._cancelPendingTimers();
 
         if (this._sessionModeOverridden) {
             this._extension._themeManager.restoreSessionMode();
@@ -229,6 +214,23 @@ class UnlockSequenceController {
         }
 
         this.state = UnlockSequenceState.IDLE;
+    }
+
+    _cancelPendingTimers() {
+        if (this.preparationTimeoutId) {
+            GLib.source_remove(this.preparationTimeoutId);
+            this.preparationTimeoutId = null;
+        }
+
+        if (this.finishTimeoutId) {
+            GLib.source_remove(this.finishTimeoutId);
+            this.finishTimeoutId = null;
+        }
+
+        if (this.finishFallbackId) {
+            GLib.source_remove(this.finishFallbackId);
+            this.finishFallbackId = null;
+        }
     }
 }
 

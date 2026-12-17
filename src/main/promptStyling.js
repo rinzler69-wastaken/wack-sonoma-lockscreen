@@ -781,7 +781,7 @@ export class PromptStyling {
             this._entryFocusIdleId = null;
         }
         this.stopCursorBlink();
-        if (this._extension._dialogDestroyed)
+        if (this._extension._dialogUnavailable)
             return;
         this.clearCupertinoPromptBackground();
         this.clearBottomButtonsBackground();

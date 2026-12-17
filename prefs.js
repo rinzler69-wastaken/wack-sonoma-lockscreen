@@ -26,7 +26,7 @@ export default class WackLockscreenClockPreferences extends ExtensionPreferences
         window.add(configPage);
 
         // Disconnect all settings signals and run directory monitor cleanups
-        // when the window is destroyed, preventing stale closures.
+        // when the window is removed, preventing stale closures.
         window.connect('destroy', () => {
             for (const id of settingsSignalIds)
                 settings.disconnect(id);

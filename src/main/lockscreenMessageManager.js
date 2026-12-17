@@ -69,7 +69,7 @@ export class LockscreenMessageManager {
     }
 
     teardown(mainBox) {
-        if (this.scrollView && this._extension._dialogDestroyed) {
+        if (this.scrollView && this._extension._dialogUnavailable) {
             this.scrollView = null;
         }
         if (this.scrollView) {

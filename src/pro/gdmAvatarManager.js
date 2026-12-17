@@ -70,11 +70,11 @@ export class GdmAvatarManager {
         }
     }
 
-    teardown(dialogDestroyed = false) {
+    teardown(dialogWasRemoved = false) {
         const authPrompt = this._dialog?._authPrompt || this._gdm._dialog?._authPrompt;
         if (authPrompt) authPrompt.disconnectObject(this);
 
-        if (!dialogDestroyed) {
+        if (!dialogWasRemoved) {
             if (authPrompt && authPrompt._userWell && this.gdmOrigUserWellYAlign !== undefined && this.gdmOrigUserWellYAlign !== null) {
                 authPrompt._userWell.y_align = this.gdmOrigUserWellYAlign;
             }
@@ -92,7 +92,7 @@ export class GdmAvatarManager {
             this._connectedUser = null;
         }
 
-        if (!dialogDestroyed)
+        if (!dialogWasRemoved)
             this.unwrapGdmAvatar();
 
         // Disconnect from userList and clear any vibrancy styles and update wrappers
@@ -100,7 +100,7 @@ export class GdmAvatarManager {
         if (userList) {
             userList.disconnectObject(this);
             for (const item of userListItems(userList))
-                this._teardownUserListItem(item, dialogDestroyed);
+                this._teardownUserListItem(item, dialogWasRemoved);
         }
 
         this.gdmAvatarSetup = false;
@@ -109,7 +109,7 @@ export class GdmAvatarManager {
         this._activeSessionUsers = null;
     }
 
-    _teardownUserListItem(item, dialogDestroyed = false) {
+    _teardownUserListItem(item, dialogWasRemoved = false) {
         if (!item) return;
         const userWidget = item._userWidget;
         const avatar = userWidget?._avatar;
@@ -118,7 +118,7 @@ export class GdmAvatarManager {
         if (user)
             user.disconnectObject(this);
 
-        if (dialogDestroyed) return;
+        if (dialogWasRemoved) return;
 
         if (userWidget && userWidget._wackAvatarContainer) {
             const container = userWidget._wackAvatarContainer;

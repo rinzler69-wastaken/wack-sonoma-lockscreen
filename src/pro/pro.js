@@ -28,7 +28,7 @@ export class GdmManager {
         this._interfaceSettings = new Gio.Settings({ schema_id: 'org.gnome.desktop.interface' });
         this._active = false;
         this._dialog = null;
-        this._dialogDestroyed = false;
+        this._dialogUnavailable = false;
         this._dialogParent = null;
 
         // Subsystems
@@ -124,7 +124,7 @@ export class GdmManager {
 
             if (Main.screenShield._dialog && this._dialog !== Main.screenShield._dialog) {
                 if (this._dialog) {
-                    this._teardown(this._dialogDestroyed);
+                    this._teardown(this._dialogUnavailable);
                 }
                 this._dialog = Main.screenShield._dialog;
                 this._setup();
@@ -230,10 +230,10 @@ export class GdmManager {
 
     _setup() {
         const dialog = this._dialog;
-        this._dialogDestroyed = false;
+        this._dialogUnavailable = false;
         dialog.connectObject('destroy', () => {
-            this._dialogDestroyed = true;
-            this._onDialogDestroyed();
+            this._dialogUnavailable = true;
+            this._onDialogRemoved();
         }, this);
 
         this._dialogParent = dialog.get_parent();
@@ -747,14 +747,14 @@ export class GdmManager {
         });
     }
 
-    _onDialogDestroyed() {
-        _log('[WACK/GdmManager] LoginDialog destroyed');
+    _onDialogRemoved() {
+        _log('[WACK/GdmManager] LoginDialog removed');
         this._teardown(true);
         this._dialog = null;
         this._dialogParent = null;
     }
 
-    _teardown(isDestroyed = false) {
+    _teardown(dialogWasRemoved = false) {
         this._verificationSucceeded = false;
         this._authState.reset('teardown');
         this._animController._legacySuccessFadeRunning = false;
@@ -763,7 +763,7 @@ export class GdmManager {
         this._legacyPromptAnimationState = 'idle';
         this._skipLegacyPromptEntryAnimation = false;
         const dialog = this._dialog;
-        const dialogAlive = dialog && !this._dialogDestroyed && !isDestroyed;
+        const dialogAlive = dialog && !this._dialogUnavailable && !dialogWasRemoved;
 
         this._wallpaperManager.teardown();
         this._clockManager.teardown();
