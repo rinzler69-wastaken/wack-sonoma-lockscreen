@@ -343,6 +343,8 @@ export class UnlockDialogController {
     _setupAuthPrompt(authPrompt) {
         if (!authPrompt) return;
 
+        this._extension._promptStyling?.restoreLegacyPromptChip(authPrompt);
+
         if (authPrompt.setMessage && !authPrompt._wackOrigSetMessage) {
             authPrompt._wackOrigSetMessage = authPrompt.setMessage.bind(authPrompt);
             // Pass every argument through: GNOME 50 adds wiggleParameters.
@@ -391,6 +393,33 @@ export class UnlockDialogController {
 
     install(dialog, lockDialogGroup) {
         _setShellMain(Main);
+        // GNOME 51 changed rest-screen input to a KeyController and feeds the
+        // initiating character straight into PAM. Restore the pre-51 contract:
+        // WACK-owned shortcuts win, and an ordinary key only reveals the prompt.
+        if (dialog._keyController && dialog._onKeyPress) {
+            this.origOnKeyPress = dialog._onKeyPress.bind(dialog);
+            dialog._onKeyPress = () => {
+                if (this._extension._promptActive ||
+                    dialog._activePage === dialog._promptBox ||
+                    dialog._promptBox?.visible)
+                    return this.origOnKeyPress();
+
+                const [, keyval] = dialog._keyController.get_key();
+                const event = Clutter.get_current_event();
+                if (this._extension._handleRestScreenKey(event, keyval))
+                    return Clutter.EVENT_STOP;
+
+                if (keyval === Clutter.KEY_Shift_L ||
+                    keyval === Clutter.KEY_Shift_R ||
+                    keyval === Clutter.KEY_Shift_Lock ||
+                    keyval === Clutter.KEY_Caps_Lock)
+                    return Clutter.EVENT_STOP;
+
+                dialog._showPrompt();
+                return Clutter.EVENT_STOP;
+            };
+        }
+
         // AuthPrompt lifecycle & PAM message intercept
         if (dialog._ensureAuthPrompt) {
             this.origEnsureAuthPrompt = dialog._ensureAuthPrompt.bind(dialog);
@@ -658,6 +687,11 @@ export class UnlockDialogController {
     }
 
     uninstall(dialog) {
+        const promptForRestore = dialog
+            ? (dialog._authPrompt || (dialog._promptBox ? dialog._promptBox._authPrompt : null))
+            : null;
+        this._extension._promptStyling?.restoreNativePromptChip(promptForRestore);
+
         if (dialog && this.origUpdateBackgrounds) {
             dialog._updateBackgrounds = this.origUpdateBackgrounds;
             this.origUpdateBackgrounds = null;
@@ -707,6 +741,11 @@ export class UnlockDialogController {
         if (dialog && this.origEnsureAuthPrompt) {
             dialog._ensureAuthPrompt = this.origEnsureAuthPrompt;
             this.origEnsureAuthPrompt = null;
+        }
+
+        if (dialog && this.origOnKeyPress) {
+            dialog._onKeyPress = this.origOnKeyPress;
+            this.origOnKeyPress = null;
         }
 
         const authPrompt = dialog

@@ -228,47 +228,10 @@ export default class WackLockscreenClockExtension extends Extension {
         }
 
         // Input handling
-        dialog.connectObject('key-press-event', (actor, event) => {
-            const keysym = event.get_key_symbol();
-
-            if (keysym === Clutter.KEY_Escape && !this._promptActive) {
-                if (this._escToSleep) {
-                    if (this._lockscreenMode === 'cupertino' && this._cupertinoAlwaysShowUser) {
-                        if (this._cupertinoShowNotifsOverride) {
-                            this._cupertinoShowNotifsOverride = false;
-                            this._updateCupertinoRestState(true);
-                            return Clutter.EVENT_STOP;
-                        }
-                    }
-                    if (Main.screenShield._loginManager) {
-                        if (this._isSleepInhibited()) {
-                            this._showInhibitHint(this.gettext('Sleep prevented by an active process'));
-                        } else {
-                            if (Main.screenShield._loginManager.suspend)
-                                Main.screenShield._loginManager.suspend();
-                            else
-                                SystemActions.getDefault().activateSuspend();
-                        }
-                        return Clutter.EVENT_STOP;
-                    }
-                }
-            }
-
-            if (this._lockscreenMode === 'cupertino' && this._cupertinoAlwaysShowUser && !this._promptActive) {
-                const state = event.get_state();
-                const shiftPressed = (state & Clutter.ModifierType.SHIFT_MASK) !== 0;
-
-                if (shiftPressed && (keysym === Clutter.KEY_N || keysym === Clutter.KEY_n)) {
-                    if (this._notifManager.getNativeNotifCount() > 0 || this._cupertinoShowNotifsOverride) {
-                        this._cupertinoPromptManager.hintIsToggle = false;
-                        this._cupertinoShowNotifsOverride = !this._cupertinoShowNotifsOverride;
-                        this._updateCupertinoRestState(true);
-                    }
-                    return Clutter.EVENT_STOP;
-                }
-            }
-            return Clutter.EVENT_PROPAGATE;
-        }, this);
+        dialog.connectObject('key-press-event', (_actor, event) =>
+            this._handleRestScreenKey(event)
+                ? Clutter.EVENT_STOP
+                : Clutter.EVENT_PROPAGATE, this);
 
         this._applyPromptModeLayout();
 
@@ -750,6 +713,50 @@ export default class WackLockscreenClockExtension extends Extension {
         id = GLib.idle_add(priority, wrapped);
         this._idleSources.add(id);
         return id;
+    }
+
+    // Called by both the legacy event listener and GNOME 51's KeyController
+    // hook, before Shell can turn a rest-screen key into auth input.
+    _handleRestScreenKey(event, fallbackKeyval = null) {
+        if (this._promptActive)
+            return false;
+
+        const keysym = event?.get_key_symbol?.() ?? fallbackKeyval;
+        if (keysym === Clutter.KEY_Escape && this._escToSleep) {
+            if (this._lockscreenMode === 'cupertino' && this._cupertinoAlwaysShowUser &&
+                this._cupertinoShowNotifsOverride) {
+                this._cupertinoShowNotifsOverride = false;
+                this._updateCupertinoRestState(true);
+                return true;
+            }
+
+            const loginManager = Main.screenShield?._loginManager;
+            if (loginManager) {
+                if (this._isSleepInhibited()) {
+                    this._showInhibitHint(this.gettext('Sleep prevented by an active process'));
+                } else if (loginManager.suspend) {
+                    loginManager.suspend();
+                } else {
+                    SystemActions.getDefault().activateSuspend();
+                }
+                return true;
+            }
+        }
+
+        if (this._lockscreenMode !== 'cupertino' || !this._cupertinoAlwaysShowUser)
+            return false;
+
+        const shiftPressed = ((event?.get_state?.() ?? 0) &
+            Clutter.ModifierType.SHIFT_MASK) !== 0;
+        if (!shiftPressed || (keysym !== Clutter.KEY_N && keysym !== Clutter.KEY_n))
+            return false;
+
+        if (this._notifManager.getNativeNotifCount() > 0 || this._cupertinoShowNotifsOverride) {
+            this._cupertinoPromptManager.hintIsToggle = false;
+            this._cupertinoShowNotifsOverride = !this._cupertinoShowNotifsOverride;
+            this._updateCupertinoRestState(true);
+        }
+        return true;
     }
 
     _onPromptShow() {

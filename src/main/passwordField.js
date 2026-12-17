@@ -49,8 +49,8 @@ function easeWidth(actor, from, to, duration, onComplete) {
  * GNOME's decision (password failure, animations enabled).
  * @param {Clutter.Actor} actor
  */
-export function replaceWiggleWithShake(actor) {
-    if (!actor || !actor.get_transition('translation-x'))
+export function replaceWiggleWithShake(actor, force = false) {
+    if (!actor || (!force && !actor.get_transition('translation-x')))
         return;
 
     // Cancels GNOME's wiggle; its awaited ease rejects as cancelled and stops.
@@ -75,11 +75,14 @@ export function replaceWiggleWithShake(actor) {
  * The handler is tied to `owner`; disconnect with authPrompt._userVerifier.disconnectObject(owner).
  */
 export function connectFailureShake(authPrompt, owner, shouldShake = () => true) {
-    // Connected after GNOME's own handler, so its wiggle is already running.
+    // GNOME 51 wiggles its detached entry-area overlay. The vendored WACK row
+    // is not inside that overlay, so explicitly shake the row in Cupertino mode.
     if (authPrompt._userVerifier) {
         authPrompt._userVerifier.connectObject('verification-failed', () => {
-            if (shouldShake())
-                replaceWiggleWithShake(authPrompt._entry);
+            if (!shouldShake())
+                return;
+            const target = authPrompt._wackLegacyChip ?? authPrompt._entry;
+            replaceWiggleWithShake(target, target === authPrompt._wackLegacyChip);
         }, owner);
     }
 }

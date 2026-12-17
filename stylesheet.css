@@ -101,6 +101,34 @@
     font-weight: bold;
 }
 
+/* GNOME 51 nests its new proceed button inside the entry and reserves space
+ * for it. WACK restores the GNOME 50 row in JS, so remove that new padding
+ * and overlay margin to retain the original chip dimensions. */
+.unlock-dialog .wack-legacy-prompt-chip .login-dialog-prompt-entry-area,
+.unlock-dialog .wack-legacy-prompt-chip .login-dialog-default-button-well {
+    margin: 0 !important;
+}
+
+.unlock-dialog .wack-legacy-prompt-chip {
+    width: 25em !important;
+    max-height: none !important;
+    spacing: 12px !important;
+}
+
+.unlock-dialog .wack-legacy-prompt-chip .login-dialog-input-well {
+    margin: 0 !important;
+}
+
+.unlock-dialog .wack-legacy-prompt-chip .login-dialog-button-box {
+    height: auto !important;
+    spacing: 16px !important;
+}
+
+.unlock-dialog .wack-legacy-prompt-chip .login-dialog-button.cancel-button {
+    margin: 0 !important;
+    padding: 12px !important;
+}
+
 .unlock-dialog .user-widget.vertical .user-widget-label {
     font-weight: 600;
     text-shadow: 0 1px 10px rgba(0, 0, 0, 0.275);
@@ -268,6 +296,17 @@
     border: none !important;
 }
 
+/* The GNOME 51 compatibility row must not override Cupertino's established
+ * compact chip padding. */
+.unlock-dialog .wack-cupertino-prompt.wack-legacy-prompt-chip .login-dialog-prompt-entry {
+    padding: 0px 9px !important;
+}
+
+.unlock-dialog .wack-cupertino-prompt.wack-legacy-prompt-chip .login-dialog-button-box {
+    padding: 0.0875em 0.85em !important;
+    height: 34px !important;
+}
+
 /* ── Action Buttons (A11y, Session, Auth) ─────────────────────────────────── */
 
 .unlock-dialog .login-dialog-button.a11y-button,
@@ -407,4 +446,45 @@
 .wack-cupertino-rest .user-widget.vertical .user-icon {
     border: 2px solid transparent !important;
     box-sizing: border-box !important;
+}
+
+/* WACK's vendored GNOME 50-style prompt row. This owns the chip and eye
+ * geometry rather than inheriting GNOME 51's entry overlay. */
+.unlock-dialog .wack-legacy-prompt-chip-body {
+    min-height: 42px;
+    border-radius: 999px;
+    background-color: rgba(236, 236, 236, 0.12);
+    box-shadow: 0 2px 24px rgba(0, 0, 0, 0.05);
+}
+
+.unlock-dialog .wack-legacy-prompt-chip-body .login-dialog-prompt-entry {
+    background-color: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    /* Preserve StEntry's native primary-icon/hint allocation (GNOME 50
+     * behaviour); reserve only the custom eye's side of the field. */
+    padding-right: 38px !important;
+}
+
+.unlock-dialog .wack-legacy-prompt-eye {
+    width: 34px;
+    height: 34px;
+    margin-right: 4px;
+    padding: 0;
+    border: none;
+    border-radius: 999px;
+    background-color: transparent;
+    color: rgba(255, 255, 255, 0.85);
+}
+
+.unlock-dialog .wack-legacy-prompt-eye StIcon {
+    icon-size: 16px;
+}
+
+.unlock-dialog .wack-cupertino-prompt .wack-legacy-prompt-chip-body {
+    min-height: 34px;
+}
+
+.unlock-dialog .wack-cupertino-prompt .wack-legacy-prompt-chip-body .login-dialog-prompt-entry {
+    padding-right: 38px !important;
 }

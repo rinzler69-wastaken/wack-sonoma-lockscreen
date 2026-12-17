@@ -34,6 +34,33 @@
     font-weight: bold;
 }
 
+/* GNOME 51's entry overlay is only needed for its new proceed button. Keep
+ * WACK's existing chip and external spinner row identical to GNOME 50. */
+.login-dialog .wack-legacy-prompt-chip .login-dialog-prompt-entry-area,
+.login-dialog .wack-legacy-prompt-chip .login-dialog-default-button-well {
+    margin: 0 !important;
+}
+
+.login-dialog .wack-legacy-prompt-chip {
+    width: 25em !important;
+    max-height: none !important;
+    spacing: 12px !important;
+}
+
+.login-dialog .wack-legacy-prompt-chip .login-dialog-input-well {
+    margin: 0 !important;
+}
+
+.login-dialog .wack-legacy-prompt-chip .login-dialog-button-box {
+    height: auto !important;
+    spacing: 16px !important;
+}
+
+.login-dialog .wack-legacy-prompt-chip .login-dialog-button.cancel-button {
+    margin: 0 !important;
+    padding: 12px !important;
+}
+
 .login-dialog .user-widget .user-widget-label {
     font-weight: 600;
     font-size: 16px;
@@ -167,6 +194,11 @@
     padding: 0px 9px !important;
     border-radius: 9999px !important;
     border: none !important;
+}
+
+/* Preserve the compact Cupertino chip after the GNOME 51 row restoration. */
+.login-dialog .wack-cupertino-prompt.wack-legacy-prompt-chip .login-dialog-prompt-entry {
+    padding: 0px 9px !important;
 }
 
 /* Sync GDM Cupertino cancel button styling with the prompt entry */
@@ -462,4 +494,43 @@
     font-weight: 600;
     padding-top: 10px;
     text-shadow: 0 1px 8px rgba(0, 0, 0, 0.2);
+}
+
+/* WACK's vendored GNOME 50-style prompt row. */
+.login-dialog .wack-legacy-prompt-chip-body {
+    min-height: 42px;
+    border-radius: 999px;
+    background-color: rgba(236, 236, 236, 0.12);
+    box-shadow: 0 2px 24px rgba(0, 0, 0, 0.05);
+}
+
+.login-dialog .wack-legacy-prompt-chip-body .login-dialog-prompt-entry {
+    background-color: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    /* Keep StEntry's native primary-icon/hint allocation intact. */
+    padding-right: 38px !important;
+}
+
+.login-dialog .wack-legacy-prompt-eye {
+    width: 34px;
+    height: 34px;
+    margin-right: 4px;
+    padding: 0;
+    border: none;
+    border-radius: 999px;
+    background-color: transparent;
+    color: rgba(255, 255, 255, 0.85);
+}
+
+.login-dialog .wack-legacy-prompt-eye StIcon {
+    icon-size: 16px;
+}
+
+.login-dialog .wack-cupertino-prompt .wack-legacy-prompt-chip-body {
+    min-height: 34px;
+}
+
+.login-dialog .wack-cupertino-prompt .wack-legacy-prompt-chip-body .login-dialog-prompt-entry {
+    padding-right: 38px !important;
 }

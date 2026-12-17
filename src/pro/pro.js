@@ -648,6 +648,8 @@ export class GdmManager {
             this._origAuthPromptCancel();
         };
 
+        this._promptStyling.restoreLegacyPromptChip(dialog._authPrompt);
+
         if (dialog._authPrompt.setMessage) {
             this._origAuthPromptSetMessage = dialog._authPrompt.setMessage.bind(dialog._authPrompt);
             // Pass every argument through: GNOME 50 adds wiggleParameters.

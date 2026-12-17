@@ -7,7 +7,8 @@
     "47",
     "48",
     "49",
-    "50"
+    "50",
+    "51"
   ],
   "session-modes": [
     "unlock-dialog",
@@ -16,7 +17,7 @@
   "gettext-domain": "wack-lockscreen-clock@rinzler69-wastaken.github.com",
   "settings-schema": "org.gnome.shell.extensions.wack-lockscreen-clock",
   "url": "https://github.com/rinzler69-wastaken/wack-sonoma-lockscreen",
-  "version-name": "2.2.0 PRO",
+  "version-name": "3.0.0 PRO",
   "donations": {
     "paypal": "ArtFazil",
     "kofi": "mikerinzler69",

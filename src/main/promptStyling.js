@@ -1,5 +1,6 @@
 import GLib from 'gi://GLib';
 import Clutter from 'gi://Clutter';
+import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { _log, _logError } from './mainUtils.js';
 import {
@@ -42,6 +43,211 @@ export class PromptStyling {
         }
 
         return null;
+    }
+
+    /**
+     * GNOME 51 puts the submit button and spinner inside a new entry overlay.
+     * Recreate the pre-51 row so the chip and its external spinner keep their
+     * established WACK layout. Older shells do not expose these actors.
+     */
+    restoreLegacyPromptChip(authPrompt) {
+        if (!authPrompt?._nextButton || !authPrompt?._entryArea ||
+            !authPrompt?._defaultButtonWell || !authPrompt?._mainBox ||
+            authPrompt._wackLegacyPromptChipRestored)
+            return;
+
+        const { _nextButton: nextButton, _entryArea: entryArea,
+            _defaultButtonWell: buttonWell, _mainBox: mainBox } = authPrompt;
+
+        // Keep Enter-to-submit intact, but remove GNOME 51's clickable arrow.
+        nextButton.hide();
+        nextButton.reactive = false;
+        nextButton.can_focus = false;
+
+        // GNOME 51 appends a balancing spacer after the entry area because its
+        // action lives inside the chip. The old layout balanced cancel/spinner
+        // wells instead, so replace that spacer with the original spinner well.
+        const spacer = mainBox.get_last_child();
+        if (spacer && spacer !== entryArea)
+            spacer.destroy();
+
+        const entry = authPrompt._entry;
+        entryArea.remove_child(entry);
+        entryArea.remove_child(buttonWell);
+        mainBox.remove_child(entryArea);
+        const chip = new St.Widget({
+            style_class: 'wack-legacy-prompt-chip-body',
+            layout_manager: new Clutter.BinLayout(),
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        chip.add_child(entry);
+        const nativePeekVisible = authPrompt._passwordEntry.show_peek_icon;
+        authPrompt._passwordEntry.show_peek_icon = false;
+        const peekButton = new St.Button({
+            style_class: 'wack-legacy-prompt-eye',
+            accessible_name: 'Show password',
+            x_expand: false,
+            x_align: Clutter.ActorAlign.END,
+            y_align: Clutter.ActorAlign.CENTER,
+            child: new St.Icon({icon_name: 'view-reveal-symbolic'}),
+        });
+        peekButton.connect('clicked', () => {
+            authPrompt._passwordEntry.password_visible = !authPrompt._passwordEntry.password_visible;
+        });
+        authPrompt._passwordEntry.connectObject('notify::password-visible', () => {
+            peekButton.child.icon_name = authPrompt._passwordEntry.password_visible
+                ? 'view-conceal-symbolic'
+                : 'view-reveal-symbolic';
+        }, peekButton);
+        chip.add_child(peekButton);
+        mainBox.add_child(chip);
+        mainBox.add_child(buttonWell);
+        buttonWell.add_constraint(new Clutter.BindConstraint({
+            source: authPrompt.cancelButton,
+            coordinate: Clutter.BindCoordinate.WIDTH,
+        }));
+
+        // Keep GNOME 51's verifier but restore GNOME 50's actual row, rather
+        // than leaving the entry inside its new button-overlay container.
+        authPrompt._wackOrigUpdateEntry = authPrompt.updateEntry.bind(authPrompt);
+        authPrompt.updateEntry = secret => {
+            let newEntry, inactiveEntry;
+            if (secret && authPrompt._entry !== authPrompt._passwordEntry) {
+                newEntry = authPrompt._passwordEntry;
+                inactiveEntry = authPrompt._textEntry;
+            } else if (!secret && authPrompt._entry !== authPrompt._textEntry) {
+                newEntry = authPrompt._textEntry;
+                inactiveEntry = authPrompt._passwordEntry;
+            }
+
+            if (newEntry) {
+                const wasVisible = authPrompt._entry.visible;
+                chip.replace_child(authPrompt._entry, newEntry);
+                authPrompt._entry = newEntry;
+                authPrompt._inactiveEntry = inactiveEntry;
+                const {text, cursorPosition, selectionBound} = inactiveEntry.clutterText;
+                newEntry.clutterText.set({text, cursorPosition, selectionBound});
+                newEntry.visible = wasVisible;
+            }
+            peekButton.visible = authPrompt._entry === authPrompt._passwordEntry;
+            authPrompt._capsLockWarningLabel.visible = secret;
+        };
+
+        authPrompt._wackOrigClear = authPrompt.clear.bind(authPrompt);
+        authPrompt.clear = params => {
+            authPrompt._wackOrigClear(params);
+            if (!params?.reuseEntryText)
+                authPrompt._entry.hide();
+        };
+
+        authPrompt._wackOrigSetQuestion = authPrompt.setQuestion.bind(authPrompt);
+        authPrompt.setQuestion = question => {
+            authPrompt._entry.hint_text = question;
+            authPrompt._authList.hide();
+            authPrompt._authButton.hide();
+            authPrompt._closeWebLoginDialog();
+            authPrompt._fadeInElement(authPrompt._entry);
+            authPrompt.updateSensitivity({sensitive: true});
+        };
+
+        authPrompt._wackOrigSetChoiceList = authPrompt.setChoiceList.bind(authPrompt);
+        authPrompt.setChoiceList = (...args) => {
+            authPrompt._wackOrigSetChoiceList(...args);
+            authPrompt._entry.hide();
+        };
+
+        authPrompt.add_style_class_name('wack-legacy-prompt-chip');
+        authPrompt._wackLegacyPromptChipRestored = true;
+        authPrompt._wackLegacyChip = chip;
+        authPrompt._wackLegacyPeekButton = peekButton;
+        authPrompt._wackNativePeekVisible = nativePeekVisible;
+        peekButton.visible = entry === authPrompt._passwordEntry;
+    }
+
+    restoreNativePromptChip(authPrompt) {
+        if (!authPrompt?._wackLegacyPromptChipRestored)
+            return;
+
+        const { _mainBox: mainBox, _entryArea: entryArea,
+            _defaultButtonWell: buttonWell, _entry: entry,
+            _wackLegacyChip: chip } = authPrompt;
+
+        if (chip?.get_parent() === mainBox)
+            mainBox.remove_child(chip);
+        if (entry?.get_parent() === chip)
+            chip.remove_child(entry);
+        if (buttonWell?.get_parent() === mainBox)
+            mainBox.remove_child(buttonWell);
+        if (entryArea && entry) {
+            entryArea.add_child(entry);
+            entryArea.add_child(buttonWell);
+            mainBox.add_child(entryArea);
+        }
+        authPrompt._passwordEntry.show_peek_icon = authPrompt._wackNativePeekVisible;
+        chip?.destroy();
+        delete authPrompt._wackLegacyChip;
+        delete authPrompt._wackLegacyPeekButton;
+        delete authPrompt._wackNativePeekVisible;
+
+        if (authPrompt._wackOrigUpdateEntry) {
+            authPrompt.updateEntry = authPrompt._wackOrigUpdateEntry;
+            delete authPrompt._wackOrigUpdateEntry;
+        }
+        if (authPrompt._wackOrigClear) {
+            authPrompt.clear = authPrompt._wackOrigClear;
+            delete authPrompt._wackOrigClear;
+        }
+        if (authPrompt._wackOrigSetQuestion) {
+            authPrompt.setQuestion = authPrompt._wackOrigSetQuestion;
+            delete authPrompt._wackOrigSetQuestion;
+        }
+        if (authPrompt._wackOrigSetChoiceList) {
+            authPrompt.setChoiceList = authPrompt._wackOrigSetChoiceList;
+            delete authPrompt._wackOrigSetChoiceList;
+        }
+        authPrompt.remove_style_class_name('wack-legacy-prompt-chip');
+        delete authPrompt._wackLegacyPromptChipRestored;
+    }
+
+    _alignPasswordPeekIcon(authPrompt) {
+        const entry = authPrompt?._passwordEntry;
+        const icon = entry?.get_secondary_icon?.();
+        if (!entry || !icon || icon._wackLegacyPeekAligned)
+            return;
+
+        // GNOME 51 reserves a 2.5em inset for its in-chip proceed button. The
+        // password eye is allocated against that inset, so position it from the
+        // actual allocation rather than depending on stylesheet precedence.
+        const sync = () => {
+            const box = icon.get_allocation_box();
+            const width = entry.get_width();
+            if (width <= 0)
+                return;
+
+            const rtl = entry.get_text_direction() === Clutter.TextDirection.RTL;
+            const oldEdgeInset = authPrompt.has_style_class_name('wack-cupertino-prompt')
+                ? 9 : 12;
+            const target = rtl ? oldEdgeInset : width - oldEdgeInset;
+            const current = rtl ? box.x1 : box.x2;
+            icon.translation_x = icon._wackOriginalTranslationX + target - current;
+        };
+
+        icon._wackOriginalTranslationX = icon.translation_x;
+        icon._wackLegacyPeekAligned = true;
+        entry.connectObject('notify::allocation', sync, this);
+        authPrompt.connectObject('style-changed', sync, this);
+        sync();
+    }
+
+    _resetPasswordPeekIcon(authPrompt) {
+        const icon = authPrompt?._passwordEntry?.get_secondary_icon?.();
+        if (!icon || !icon._wackLegacyPeekAligned)
+            return;
+
+        icon.translation_x = icon._wackOriginalTranslationX;
+        delete icon._wackOriginalTranslationX;
+        delete icon._wackLegacyPeekAligned;
     }
 
     startCursorBlink() {
@@ -783,6 +989,8 @@ export class PromptStyling {
         this.stopCursorBlink();
         if (this._extension._dialogDestroyed)
             return;
+        const dialog = this._extension._dialog;
+        this._resetPasswordPeekIcon(dialog?._authPrompt ?? dialog?._promptBox?._authPrompt);
         this.clearCupertinoPromptBackground();
         this.clearBottomButtonsBackground();
     }
