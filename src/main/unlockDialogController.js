@@ -48,156 +48,178 @@ class UnlockSequenceController {
 
         this.state = UnlockSequenceState.PREPARING;
 
-        const panel = Main.panel;
-        if (panel) {
-            panel.ease({ opacity: 0, duration: CUPERTINO_UNLOCK_PANEL_FADE, mode: Clutter.AnimationMode.EASE_OUT_QUAD });
+        if (Main.panel) {
+            Main.panel.ease({
+                opacity: 0,
+                duration: CUPERTINO_UNLOCK_PANEL_FADE,
+                mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+            });
         }
 
         this.preparationTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, CUPERTINO_UNLOCK_TSO_DELAY, () => {
             this.preparationTimeoutId = null;
-            this.state = UnlockSequenceState.SNAPSHOT_ANIMATING;
-            this._extension._themeManager.tempSessionModeOverride();
-            this._sessionModeOverridden = true;
-
-            const duration = this._extension._cupertinoUnlockFadeDuration;
-            const mode = Clutter.AnimationMode.EASE_OUT_QUAD;
-
-            if (panel) {
-                panel.remove_all_transitions();
-                const panelHeight = panel.height || 60;
-                panel.translation_y = -panelHeight;
-                panel.opacity = 255;
-                panel.ease({ translation_y: 0, duration, mode });
-            }
-
-            if (capturedSnapshots.length > 0) {
-                const stageWidth = global.stage.width;
-                const stageHeight = global.stage.height;
-
-                this.windowFadeContainer = new Clutter.Actor({
-                    width: stageWidth,
-                    height: stageHeight,
-                });
-
-                lockDialogGroup.add_child(this.windowFadeContainer);
-                lockDialogGroup.set_child_above_sibling(this.windowFadeContainer, dialog);
-
-                const STAGGER_MS = 16;
-                capturedSnapshots.forEach((snapshot, index) => {
-                    const actor = new Clutter.Actor({
-                        content: snapshot.content,
-                        x: snapshot.rect.x,
-                        y: snapshot.rect.y,
-                        width: snapshot.rect.width,
-                        height: snapshot.rect.height,
-                        opacity: 0,
-                    });
-
-                    const w = Math.max(1, snapshot.rect.width);
-                    const h = Math.max(1, snapshot.rect.height);
-                    const pivotX = (stageWidth / 2 - snapshot.rect.x) / w;
-                    const pivotY = (stageHeight / 2 - snapshot.rect.y) / h;
-                    actor.set_pivot_point(pivotX, pivotY);
-
-                    actor.scale_x = 0.92;
-                    actor.scale_y = 0.92;
-
-                    this.windowFadeContainer.add_child(actor);
-
-                    const revIndex = capturedSnapshots.length - 1 - index;
-                    const delay = revIndex * STAGGER_MS;
-
-                    actor.ease({
-                        scale_x: 1.0,
-                        scale_y: 1.0,
-                        opacity: 255,
-                        duration: duration - delay,
-                        delay,
-                        mode,
-                    });
-                });
-            }
-
-            const clockLayoutMgr = this._extension._clockLayoutManager;
-            const clockWrapper = clockLayoutMgr ? clockLayoutMgr.clockWrapper : null;
-            const hintContainer = clockLayoutMgr ? clockLayoutMgr.hintContainer : null;
-            const wallpaperMgr = this._extension._wallpaperManager;
-            const customOverlay = wallpaperMgr ? wallpaperMgr.customWallpaperOverlay : null;
-
-            // Collect LiveLockScreen video wrapper actors from _backgroundGroup.
-            // Detection: actors that carry 'lockscreen-extension-blur' (LLS's own effect name)
-            // or whose window children are titled 'LLS-Player-*'.
-            // We only fade opacity — GNOME session mode switching triggers LLS's disable()
-            // which kills the player process and destroys the actors itself.
-            const liveWrappers = [];
-            if (dialog && dialog._backgroundGroup) {
-                for (const widget of dialog._backgroundGroup) {
-                    if (widget.get_effect('lockscreen-extension-blur') ||
-                        widget.get_children().some(child => {
-                            const metaWin = child.get_meta_window ? child.get_meta_window() : null;
-                            return metaWin && metaWin.get_title &&
-                                metaWin.get_title().startsWith('LLS-Player-');
-                        })) {
-                        liveWrappers.push(widget);
-                    }
-                }
-            }
-
-            const actorsToFade = [clockWrapper, hintContainer, this._extension._mainBox, customOverlay, ...liveWrappers].filter(a => a != null);
-            actorsToFade.forEach(actor => {
-                actor.ease({ opacity: 0, duration, mode });
-            });
-
-            this.finishTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, duration, () => {
-                this.finishTimeoutId = null;
-                this.state = UnlockSequenceState.FINISHING;
-
-                let called = false;
-                const safeOnComplete = () => {
-                    if (called) return;
-                    called = true;
-
-                    if (this.finishFallbackId) {
-                        GLib.source_remove(this.finishFallbackId);
-                        this.finishFallbackId = null;
-                    }
-
-                    if (this._sessionModeOverridden) {
-                        this._extension._themeManager.restoreSessionMode();
-                        this._sessionModeOverridden = false;
-                    }
-
-                    if (this.windowFadeContainer) {
-                        this.windowFadeContainer.destroy();
-                        this.windowFadeContainer = null;
-                    }
-
-                    if (this._extension._wallpaperManager && this._extension._wallpaperManager.customWallpaperOverlay) {
-                        this._extension._wallpaperManager.customWallpaperOverlay.destroy();
-                        this._extension._wallpaperManager.customWallpaperOverlay = null;
-                    }
-
-                    if (global.wack_window_snapshots)
-                        delete global.wack_window_snapshots;
-
-                    this.state = UnlockSequenceState.COMPLETED;
-                    onComplete();
-                    this.state = UnlockSequenceState.IDLE;
-                };
-
-                origFinish(safeOnComplete);
-
-                this.finishFallbackId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 1500, () => {
-                    this.finishFallbackId = null;
-                    safeOnComplete();
-                    return GLib.SOURCE_REMOVE;
-                });
-
-                return GLib.SOURCE_REMOVE;
-            });
-
+            this._runSnapshotAnimation(capturedSnapshots, onComplete, origFinish, dialog, lockDialogGroup);
             return GLib.SOURCE_REMOVE;
         });
+    }
+
+    _runSnapshotAnimation(capturedSnapshots, onComplete, origFinish, dialog, lockDialogGroup) {
+        this.state = UnlockSequenceState.SNAPSHOT_ANIMATING;
+        this._extension._themeManager.tempSessionModeOverride();
+        this._sessionModeOverridden = true;
+
+        const duration = this._extension._cupertinoUnlockFadeDuration;
+        const mode = Clutter.AnimationMode.EASE_OUT_QUAD;
+        const panel = Main.panel;
+
+        if (panel) {
+            panel.remove_all_transitions();
+            const panelHeight = panel.height || 60;
+            panel.translation_y = -panelHeight;
+            panel.opacity = 255;
+            panel.ease({ translation_y: 0, duration, mode });
+        }
+
+        if (capturedSnapshots.length > 0)
+            this._createWindowFadeActors(capturedSnapshots, dialog, lockDialogGroup, duration, mode);
+
+        const clockLayoutMgr = this._extension._clockLayoutManager;
+        const clockWrapper = clockLayoutMgr ? clockLayoutMgr.clockWrapper : null;
+        const hintContainer = clockLayoutMgr ? clockLayoutMgr.hintContainer : null;
+        const wallpaperMgr = this._extension._wallpaperManager;
+        const customOverlay = wallpaperMgr ? wallpaperMgr.customWallpaperOverlay : null;
+        const liveWrappers = this._collectLiveWrappers(dialog);
+
+        const actorsToFade = [clockWrapper, hintContainer, this._extension._mainBox, customOverlay, ...liveWrappers].filter(a => a != null);
+        actorsToFade.forEach(actor => {
+            actor.ease({ opacity: 0, duration, mode });
+        });
+
+        this.finishTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, duration, () => {
+            this.finishTimeoutId = null;
+            this._beginFinish(onComplete, origFinish);
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _createWindowFadeActors(capturedSnapshots, dialog, lockDialogGroup, duration, mode) {
+        const stageWidth = global.stage.width;
+        const stageHeight = global.stage.height;
+
+        this.windowFadeContainer = new Clutter.Actor({
+            width: stageWidth,
+            height: stageHeight,
+        });
+
+        lockDialogGroup.add_child(this.windowFadeContainer);
+        lockDialogGroup.set_child_above_sibling(this.windowFadeContainer, dialog);
+
+        const STAGGER_MS = 16;
+        capturedSnapshots.forEach((snapshot, index) => {
+            const actor = new Clutter.Actor({
+                content: snapshot.content,
+                x: snapshot.rect.x,
+                y: snapshot.rect.y,
+                width: snapshot.rect.width,
+                height: snapshot.rect.height,
+                opacity: 0,
+            });
+
+            const w = Math.max(1, snapshot.rect.width);
+            const h = Math.max(1, snapshot.rect.height);
+            const pivotX = (stageWidth / 2 - snapshot.rect.x) / w;
+            const pivotY = (stageHeight / 2 - snapshot.rect.y) / h;
+            actor.set_pivot_point(pivotX, pivotY);
+
+            actor.scale_x = 0.92;
+            actor.scale_y = 0.92;
+
+            this.windowFadeContainer.add_child(actor);
+
+            const revIndex = capturedSnapshots.length - 1 - index;
+            const delay = revIndex * STAGGER_MS;
+
+            actor.ease({
+                scale_x: 1.0,
+                scale_y: 1.0,
+                opacity: 255,
+                duration: duration - delay,
+                delay,
+                mode,
+            });
+        });
+    }
+
+    _collectLiveWrappers(dialog) {
+        // Collect LiveLockScreen video wrapper actors from _backgroundGroup.
+        // Detection: actors that carry 'lockscreen-extension-blur' (LLS's own effect name)
+        // or whose window children are titled 'LLS-Player-*'.
+        // We only fade opacity — GNOME session mode switching triggers LLS's disable()
+        // which kills the player process and removes the actors itself.
+        const liveWrappers = [];
+        if (!dialog || !dialog._backgroundGroup)
+            return liveWrappers;
+
+        for (const widget of dialog._backgroundGroup) {
+            if (widget.get_effect('lockscreen-extension-blur') ||
+                widget.get_children().some(child => {
+                    const metaWin = child.get_meta_window ? child.get_meta_window() : null;
+                    return metaWin && metaWin.get_title &&
+                        metaWin.get_title().startsWith('LLS-Player-');
+                })) {
+                liveWrappers.push(widget);
+            }
+        }
+        return liveWrappers;
+    }
+
+    _beginFinish(onComplete, origFinish) {
+        this.state = UnlockSequenceState.FINISHING;
+
+        let completed = false;
+        const completeOnce = () => {
+            if (completed)
+                return;
+            completed = true;
+            this._completeFinish(onComplete);
+        };
+
+        origFinish(completeOnce);
+
+        this.finishFallbackId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 1500, () => {
+            this.finishFallbackId = null;
+            completeOnce();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _completeFinish(onComplete) {
+        if (this.finishFallbackId) {
+            GLib.source_remove(this.finishFallbackId);
+            this.finishFallbackId = null;
+        }
+
+        if (this._sessionModeOverridden) {
+            this._extension._themeManager.restoreSessionMode();
+            this._sessionModeOverridden = false;
+        }
+
+        if (this.windowFadeContainer) {
+            this.windowFadeContainer.destroy();
+            this.windowFadeContainer = null;
+        }
+
+        if (this._extension._wallpaperManager && this._extension._wallpaperManager.customWallpaperOverlay) {
+            this._extension._wallpaperManager.customWallpaperOverlay.destroy();
+            this._extension._wallpaperManager.customWallpaperOverlay = null;
+        }
+
+        if (global.wack_window_snapshots)
+            delete global.wack_window_snapshots;
+
+        this.state = UnlockSequenceState.COMPLETED;
+        onComplete();
+        this.state = UnlockSequenceState.IDLE;
     }
 
     abort() {
