@@ -353,6 +353,9 @@ export class UnlockDialogController {
             };
         }
 
+        if (authPrompt._entryArea)
+            authPrompt.add_style_class_name('wack-has-entry-area');
+
         connectFailureShake(authPrompt, this,
             () => this._extension._lockscreenMode === 'cupertino');
         this.syncPasswordIndicators(authPrompt);
@@ -712,6 +715,8 @@ export class UnlockDialogController {
         const authPrompt = dialog
             ? (dialog._authPrompt || (dialog._promptBox ? dialog._promptBox._authPrompt : null))
             : null;
+        if (authPrompt)
+            authPrompt.remove_style_class_name('wack-has-entry-area');
         if (authPrompt && authPrompt._wackOrigSetMessage) {
             authPrompt.setMessage = authPrompt._wackOrigSetMessage;
             delete authPrompt._wackOrigSetMessage;

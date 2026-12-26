@@ -22,9 +22,13 @@ export function isWackShellEnabled() {
 // <GDM_EXCLUDE>
 export function getGdmStatus(dir) {
     const sysPath = '/usr/share/gnome-shell/extensions/wack-lockscreen-clock@rinzler69-wastaken.github.com';
+    const localSysPath = '/usr/local/share/gnome-shell/extensions/wack-lockscreen-clock@rinzler69-wastaken.github.com';
     const sysDir = Gio.File.new_for_path(sysPath);
+    const localSysDir = Gio.File.new_for_path(localSysPath);
 
-    const activeDir = (sysDir.query_exists(null)) ? sysDir : dir;
+    const activeDir = sysDir.query_exists(null)
+        ? sysDir
+        : (localSysDir.query_exists(null) ? localSysDir : dir);
     if (!activeDir || !activeDir.query_exists(null))
         return { enabled: false, reason: 'missing-sys-install' };
 

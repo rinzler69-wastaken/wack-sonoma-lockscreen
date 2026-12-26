@@ -7,7 +7,7 @@ import St from 'gi://St';
 import Gettext from 'gettext';
 
 import { HINT_TIMEOUT, CROSSFADE_TIME, getPrettyDate } from './constants.js';
-import { VERTICAL_BOX } from './mainUtils.js';
+import { VERTICAL_BOX, getClutterBackend } from './mainUtils.js';
 import { getClockTintColor, getHintTextStyle } from './colorUtils.js';
 import { createKawaseBlurEffect } from './kawaseBlurEffect.js';
 
@@ -79,8 +79,7 @@ export const WackClock = GObject.registerClass(
                 'changed::clock-format', () => this._updateTime(), this);
 
             // Update the hint based on whether the device is in touch mode
-            // get_context() was added in GNOME 48; fall back to Clutter.get_default_backend() on 47.
-            const backend = this.get_context ? this.get_context().get_backend() : Clutter.get_default_backend();
+            const backend = getClutterBackend(this);
             this._seat = backend.get_default_seat();
             this._seat.connectObject('notify::touch-mode',
                 this._updateHint.bind(this), this);

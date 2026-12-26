@@ -282,6 +282,7 @@ export class GdmManager {
 
                 if (dialog._authPrompt) {
                     dialog._authPrompt.remove_style_class_name('wack-cupertino-prompt');
+                    dialog._authPrompt.remove_style_class_name('wack-has-entry-area');
                     dialog._authPrompt.remove_style_class_name('wack-gdm-legacy-prompt');
                     this._clearCupertinoPromptBackground();
                     dialog._authPrompt.translation_x = 0;
@@ -658,6 +659,9 @@ export class GdmManager {
             };
         }
 
+        if (dialog._authPrompt._entryArea)
+            dialog._authPrompt.add_style_class_name('wack-has-entry-area');
+
         connectFailureShake(dialog._authPrompt, this,
             () => this._selectedPromptMode === 'cupertino');
         this._applyUserPresentation(this._currentWallpaperMetadata ?? null);
@@ -839,6 +843,7 @@ export class GdmManager {
                 dialog._authPrompt.translation_x = 0;
                 dialog._authPrompt.translation_y = 0;
                 dialog._authPrompt.remove_style_class_name('wack-cupertino-prompt');
+                dialog._authPrompt.remove_style_class_name('wack-has-entry-area');
                 this._clearCupertinoPromptBackground();
                 this._clearBottomButtonsBackground();
                 if (dialog._authPrompt._message)

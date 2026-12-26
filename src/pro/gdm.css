@@ -169,6 +169,37 @@
     border: none !important;
 }
 
+/* GNOME 51+ wraps _entry and _defaultButtonWell inside _entryArea alongside
+   cancelButton and a matching width spacer inside _mainBox. */
+.login-dialog .wack-cupertino-prompt.wack-has-entry-area.login-dialog-prompt-layout {
+    width: 23em !important;
+}
+
+.login-dialog .wack-cupertino-prompt.wack-has-entry-area .login-dialog-input-well {
+    margin: 0 !important;
+}
+
+.login-dialog .wack-cupertino-prompt.wack-has-entry-area .login-dialog-prompt-entry-area {
+    margin: 0 6px !important;
+}
+
+.login-dialog .wack-cupertino-prompt.wack-has-entry-area .login-dialog-prompt-entry {
+    padding: 0 2.6em 0 12px !important;
+}
+
+.login-dialog .wack-cupertino-prompt.wack-has-entry-area .login-dialog-prompt-entry:rtl {
+    padding: 0 12px 0 2.6em !important;
+}
+
+.login-dialog .wack-cupertino-prompt.wack-has-entry-area .login-dialog-default-button-well {
+    margin-right: 6px !important;
+}
+
+.login-dialog .wack-cupertino-prompt.wack-has-entry-area .login-dialog-default-button-well:rtl {
+    margin-right: 0 !important;
+    margin-left: 6px !important;
+}
+
 /* Sync GDM Cupertino cancel button styling with the prompt entry */
 .login-dialog .wack-cupertino-prompt .login-dialog-button.cancel-button {
     opacity: 1 !important;

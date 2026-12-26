@@ -2,6 +2,7 @@ import Clutter from 'gi://Clutter';
 import St from 'gi://St';
 import Gettext from 'gettext';
 import { getInputSourceManager } from 'resource:///org/gnome/shell/ui/status/keyboard.js';
+import { getClutterBackend } from './mainUtils.js';
 
 // Indicator slot grows/shrinks so the placeholder slides instead of jumping.
 const INDICATOR_SLIDE_MS = 180;
@@ -78,8 +79,13 @@ export function connectFailureShake(authPrompt, owner, shouldShake = () => true)
     // Connected after GNOME's own handler, so its wiggle is already running.
     if (authPrompt._userVerifier) {
         authPrompt._userVerifier.connectObject('verification-failed', () => {
-            if (shouldShake())
-                replaceWiggleWithShake(authPrompt._entry);
+            if (shouldShake()) {
+                // GNOME 51+ wiggles _entryArea; older releases wiggle _entry.
+                const target = authPrompt._entryArea && authPrompt._entryArea.get_transition('translation-x')
+                    ? authPrompt._entryArea
+                    : authPrompt._entry;
+                replaceWiggleWithShake(target);
+            }
         }, owner);
     }
 }
@@ -125,7 +131,7 @@ export class PasswordIndicators {
         this._box.add_child(this._capsIcon);
         this._box.add_child(this._layoutLabel);
 
-        const backend = this._entry.get_context && this._entry.get_context() ? this._entry.get_context().get_backend() : Clutter.get_default_backend();
+        const backend = getClutterBackend(this._entry);
         this._keymap = backend.get_default_seat().get_keymap();
         this._inputSources = getInputSourceManager();
 

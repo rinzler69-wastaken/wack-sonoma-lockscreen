@@ -6,7 +6,11 @@
 set -euo pipefail
 
 UUID="wack-lockscreen-clock@rinzler69-wastaken.github.com"
-TARGET_DIR="/usr/share/gnome-shell/extensions/$UUID"
+if [ -e /run/ostree-booted ] && [ ! -w /usr/share/gnome-shell/extensions ]; then
+    TARGET_DIR="/usr/local/share/gnome-shell/extensions/$UUID"
+else
+    TARGET_DIR="/usr/share/gnome-shell/extensions/$UUID"
+fi
 DCONF_GDM_DIR="/etc/dconf/db/gdm.d"
 DCONF_FILE="$DCONF_GDM_DIR/50-wack-lockscreen"
 DCONF_LEGACY_FILE="$DCONF_GDM_DIR/99-wack-lockscreen"
@@ -139,6 +143,7 @@ if [ "$SRC_DIR" != "$TARGET_DIR" ]; then
             --exclude="*.zip" \
             --exclude="*.bak" \
             --exclude="checkthisthingblyat" \
+            --exclude="gnome-shell" \
             --exclude="pro.js" \
             --exclude="src/pro" \
             --exclude="crossSessionManager.js" \

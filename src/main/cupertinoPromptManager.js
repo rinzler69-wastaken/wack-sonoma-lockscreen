@@ -6,7 +6,7 @@ import Gdm from 'gi://Gdm';
 import Gettext from 'gettext';
 import { WackCupertinoRestPrompt } from './cupertinoPrompt.js';
 import { CROSSFADE_TIME, NOTIF_BLUR_RADIUS, NOTIF_BLUR_NAME } from './constants.js';
-import { _logError, _setActorVisible, VERTICAL_BOX } from './mainUtils.js';
+import { _logError, _setActorVisible, VERTICAL_BOX, getClutterBackend } from './mainUtils.js';
 
 const shellGettext = Gettext.domain('gnome-shell').gettext.bind(Gettext.domain('gnome-shell'));
 
@@ -68,7 +68,7 @@ export class CupertinoPromptManager {
         this._extension._updateLockscreenMessage();
 
         if (!this.seat) {
-            const backend = global.stage.get_context ? global.stage.get_context().get_backend() : Clutter.get_default_backend();
+            const backend = getClutterBackend(global.stage);
             this.seat = backend.get_default_seat();
             this.seat.connectObject('notify::touch-mode', () => this.syncCupertinoHint(), this);
         }
