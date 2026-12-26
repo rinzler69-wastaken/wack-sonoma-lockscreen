@@ -131,10 +131,10 @@ export default class WackLockscreenClockExtension extends Extension {
         this._themeManager.applyUserTheme();
 
         this._dialog = dialog;
-        // GNOME 46 and 51 destroy the dialog before disable() runs, so teardown must not touch its actors.
-        this._dialogDestroyed = false;
+        // GNOME 46 and 51 can remove the dialog before disable() runs, so teardown must not touch its actors.
+        this._dialogUnavailable = false;
         dialog.connectObject('destroy', () => {
-            this._dialogDestroyed = true;
+            this._dialogUnavailable = true;
         }, this);
         this._originalClock = dialog._clock;
         this._injectionManager = new InjectionManager();
@@ -488,17 +488,16 @@ export default class WackLockscreenClockExtension extends Extension {
         const shadingType = this._bgSettings.get_enum('color-shading-type');
 
         let wellH = 0;
-        const restPrompt = this._cupertinoPromptManager?.restPrompt;
-        const validRestPrompt = (restPrompt && !restPrompt._isDestroyed) ? restPrompt : null;
-        if (validRestPrompt?._userWell) {
-            const [, , , hSize] = validRestPrompt._userWell.get_preferred_size();
+        const restPrompt = this._cupertinoPromptManager?.restPrompt ?? null;
+        if (restPrompt?._userWell) {
+            const [, , , hSize] = restPrompt._userWell.get_preferred_size();
             wellH = hSize > 0 ? hSize : 0;
         }
 
         let yCenterFraction = null;
         let promptBounds = null;
         const authPrompt = this._dialog?._authPrompt ?? this._dialog?._promptBox?._authPrompt;
-        const entry = this._findPromptEntry(authPrompt) ?? validRestPrompt?._hintBox;
+        const entry = this._findPromptEntry(authPrompt) ?? restPrompt?._hintBox;
         if (entry && entry.get_stage && entry.get_stage()) {
             const [xTrans, yTrans] = entry.get_transformed_position();
             const wTrans = entry.get_width() || 0;
@@ -542,7 +541,7 @@ export default class WackLockscreenClockExtension extends Extension {
         }
 
         let avatarBounds = null;
-        const avatarButton = validRestPrompt?._avatarButton
+        const avatarButton = restPrompt?._avatarButton
             ?? authPrompt?._userWell?.get_child()?._avatarButton;
         if (avatarButton && avatarButton.get_stage && avatarButton.get_stage()) {
             const [axTrans, ayTrans] = avatarButton.get_transformed_position();
@@ -677,10 +676,11 @@ export default class WackLockscreenClockExtension extends Extension {
             this._crossSessionManager.setClockAlphaAndPromptColor(alpha, promptColor, inactiveAlpha, inactivePromptColor);
         // </GDM_EXCLUDE>
 
-        if (validRestPrompt?.updateVisuals) {
-            validRestPrompt.updateVisuals(promptColor, alpha);
-        } else if (validRestPrompt?.updateAvatarVibrancy && promptColor?.avatarColor) {
-            validRestPrompt.updateAvatarVibrancy(promptColor.avatarColor);
+        const activeRestPrompt = this._cupertinoPromptManager?.restPrompt;
+        if (activeRestPrompt?.updateVisuals) {
+            activeRestPrompt.updateVisuals(promptColor, alpha);
+        } else if (activeRestPrompt?.updateAvatarVibrancy && promptColor?.avatarColor) {
+            activeRestPrompt.updateAvatarVibrancy(promptColor.avatarColor);
         }
 
         if (a11yButton && promptColor)
@@ -993,7 +993,7 @@ export default class WackLockscreenClockExtension extends Extension {
             this._themeManager = null;
         }
 
-        const dialogAlive = this._dialog && !this._dialogDestroyed;
+        const dialogAlive = this._dialog && !this._dialogUnavailable;
         resetAnimationActors(this._clockWrapper, dialogAlive ? this._promptActor : null);
         if (dialogAlive) {
             const authPrompt = this._dialog._authPrompt ?? this._dialog._promptBox?._authPrompt;
@@ -1035,7 +1035,7 @@ export default class WackLockscreenClockExtension extends Extension {
 
 
 
-        if (this._dialog && !this._dialogDestroyed) {
+        if (this._dialog && !this._dialogUnavailable) {
             if (this._dialog._notificationsBox) {
                 this._dialog._notificationsBox.disconnectObject(this);
             }
@@ -1077,7 +1077,7 @@ export default class WackLockscreenClockExtension extends Extension {
         }
 
         this._dialog = null;
-        this._dialogDestroyed = false;
+        this._dialogUnavailable = false;
         this._originalClock = null;
         this._mainBox = null;
         this._origLayout = null;

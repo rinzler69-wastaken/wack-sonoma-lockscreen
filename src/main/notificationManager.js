@@ -533,7 +533,7 @@ export class NotificationManager {
 
     teardownNotifBlur() {
         const nb = this._notifBox;
-        const dialogGone = this._extension ? this._extension._dialogDestroyed : true;
+        const dialogGone = this._extension ? this._extension._dialogUnavailable : true;
         if (nb && !dialogGone) {
             nb.opacity = 255;
 

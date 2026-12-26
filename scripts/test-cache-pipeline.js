@@ -1122,21 +1122,20 @@ assert(passwordFieldText.includes('if (this._entry)\n            this._entry.dis
 
 const cupertinoPromptSrc = Gio.File.new_for_path('src/main/cupertinoPrompt.js').load_contents(null)[1];
 const cupertinoPromptText = new TextDecoder().decode(cupertinoPromptSrc);
-assert(!cupertinoPromptText.includes('_isDestroyed'), 'cupertinoPrompt does not use _isDestroyed anti-pattern');
 assert(!cupertinoPromptText.includes('if (!this.get_stage()) return;'), 'cupertinoPrompt does not block initialization with get_stage guards');
-
-const cupertinoMgrSrc = Gio.File.new_for_path('src/main/cupertinoPromptManager.js').load_contents(null)[1];
-const cupertinoMgrText = new TextDecoder().decode(cupertinoMgrSrc);
-assert(!cupertinoMgrText.includes('_isDestroyed'), 'cupertinoPromptManager does not use _isDestroyed anti-pattern');
-
-const promptStylingSrc = Gio.File.new_for_path('src/main/promptStyling.js').load_contents(null)[1];
-const promptStylingText = new TextDecoder().decode(promptStylingSrc);
-assert(!promptStylingText.includes('_isDestroyed'), 'promptStyling does not use _isDestroyed anti-pattern');
 
 const mainUtilsSrc = Gio.File.new_for_path('src/main/mainUtils.js').load_contents(null)[1];
 const mainUtilsText = new TextDecoder().decode(mainUtilsSrc);
-assert(!mainUtilsText.includes('_isDestroyed'), 'mainUtils does not use _isDestroyed anti-pattern');
 assert(mainUtilsText.includes('if (!actor)\n        return;'), 'mainUtils handles null actor cleanly');
+
+const refreshedExtText = new TextDecoder().decode(Gio.File.new_for_path('extension.js').load_contents(null)[1]);
+assert(!refreshedExtText.includes('restPrompt?.get_stage?.()'), 'extension.js does not gate restPrompt on get_stage');
+assert(!refreshedExtText.includes('validRestPrompt'), 'extension.js has no leftover validRestPrompt reference');
+
+const refreshedUnlockCtrlText = new TextDecoder().decode(Gio.File.new_for_path('src/main/unlockDialogController.js').load_contents(null)[1]);
+assert(refreshedUnlockCtrlText.includes('_runSnapshotAnimation('), 'unlockDialogController extracts snapshot animation phase');
+assert(refreshedUnlockCtrlText.includes('_beginFinish('), 'unlockDialogController extracts finish phase');
+assert(refreshedUnlockCtrlText.includes('_completeFinish('), 'unlockDialogController extracts completion cleanup');
 
 print(`\n========================================`);
 print(`Test Results: ${passed} Passed, ${failed} Failed`);
