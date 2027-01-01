@@ -900,6 +900,10 @@ export default class WackLockscreenClockExtension extends Extension {
         }
 
         if (!this._crossSessionManager) {
+            const managerFile = this.dir?.get_child('crossSessionManager.js');
+            if (!managerFile || !managerFile.query_exists(null))
+                return;
+
             import('./crossSessionManager.js').then(module => {
                 if (!this._isActive) return;
                 if (this._crossSessionManager) return;

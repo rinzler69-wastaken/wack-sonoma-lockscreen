@@ -162,6 +162,14 @@ export const WackClock = GObject.registerClass(
         }
 
         /**
+         * Compatibility with GNOME 51's UnlockDialog._selectAuthMechanism(),
+         * which calls this on the dialog clock whenever auth mechanisms change.
+         * WACK keeps its own hint text, so only accept the notification.
+         * @param {string|null} _hint
+         */
+        selectAuthHint(_hint) {}
+
+        /**
          * Standardizes the unlock hint text for desktop and touch devices.
          */
         _updateHint() {
