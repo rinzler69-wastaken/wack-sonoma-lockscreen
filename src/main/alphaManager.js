@@ -68,17 +68,106 @@ export function clearCache() {
     clearPersistentCache();
     _inFlightAlphaQueries.clear();
     _inFlightPromptQueries.clear();
+    _clockStateMemory.clear();
     _bgSettings = null;
 }
 
+const _clockStateMemory = new Map();
+
+function rememberClockState(key, state) {
+    if (_clockStateMemory.size >= 64) {
+        const oldest = _clockStateMemory.keys().next().value;
+        if (oldest !== undefined)
+            _clockStateMemory.delete(oldest);
+    }
+    _clockStateMemory.set(key, state);
+}
+
+async function sampleClockBackground(params, targetFilePath, transitionInfo) {
+    const {
+        isColor,
+        primaryColor,
+        secondaryColor,
+        shadingType,
+    } = params;
+
+    let bgR = 40, bgG = 40, bgB = 40;
+    let bgNoise = 0.0;
+
+    if (isColor) {
+        const c1 = parseHexColor(primaryColor);
+        const c2 = parseHexColor(secondaryColor);
+        if (shadingType === 0) {
+            bgR = c1.r;
+            bgG = c1.g;
+            bgB = c1.b;
+        } else if (shadingType === 1) {
+            bgR = c1.r + (c2.r - c1.r) * 0.175;
+            bgG = c1.g + (c2.g - c1.g) * 0.175;
+            bgB = c1.b + (c2.b - c1.b) * 0.175;
+        } else {
+            bgR = (c1.r + c2.r) / 2;
+            bgG = (c1.g + c2.g) / 2;
+            bgB = (c1.b + c2.b) / 2;
+        }
+    } else if (targetFilePath) {
+        try {
+            let pixbuf;
+            if (transitionInfo?.isTransition && transitionInfo.from && transitionInfo.to) {
+                const [pbFrom, pbTo] = await Promise.all([
+                    loadScaledWallpaperPixbuf(transitionInfo.from, 256, 256, true),
+                    loadScaledWallpaperPixbuf(transitionInfo.to, 256, 256, true),
+                ]);
+                pixbuf = blendPixbufs(pbFrom, pbTo, transitionInfo.progress);
+            } else {
+                pixbuf = await loadScaledWallpaperPixbuf(targetFilePath, 256, 256, true);
+            }
+
+            const bgSettings = getBgSettings();
+            const pictureOptions = bgSettings ? bgSettings.get_string('picture-options') : 'zoom';
+            const monitor = Main.layoutManager?.primaryMonitor || { width: 1920, height: 1080 };
+
+            const sampled = sampleClockRegionLuminance(pixbuf, pictureOptions, monitor);
+            bgR = sampled.bgR;
+            bgG = sampled.bgG;
+            bgB = sampled.bgB;
+            bgNoise = sampled.bgNoise;
+        } catch (e) {
+            _logError(`[WACK/AlphaManager] Failed to read/scale wallpaper for luminance: ${e}`);
+        }
+    }
+
+    return { bgR, bgG, bgB, bgNoise };
+}
+
+function computeClockAlpha(bgR, bgG, bgB, bgNoise) {
+    const contrastLc = getApcaContrast(255, 255, 255, bgR, bgG, bgB);
+    const absLc = Math.abs(contrastLc);
+    const contrastFactor = Math.max(0, Math.min(1, (60.0 - absLc) / 40.0));
+
+    const maxVal = Math.max(bgR, bgG, bgB);
+    const minVal = Math.min(bgR, bgG, bgB);
+    const chroma = (maxVal - minVal) / 255.0;
+    let factor = contrastFactor * (1.0 - 0.5 * chroma);
+
+    if (bgNoise > 0.0) {
+        const bgLuminance = (0.2126 * bgR + 0.7152 * bgG + 0.0722 * bgB) / 255.0;
+        const noiseScale = Math.min(1.0, 0.4 + 0.6 * (bgLuminance / 0.35));
+        const noiseFactor = Math.min(1.0, bgNoise * 25.0) * noiseScale;
+        factor = Math.max(factor, noiseFactor);
+    }
+
+    return 0.6 + (0.25 * factor);
+}
+
 /**
- * Calculates the ideal clock opacity (alpha) based on the background color/wallpaper behind it.
- * Uses single-flight request coalescing to prevent redundant parallel calculations.
+ * Computes both the adaptive clock alpha and the sampled clock-region
+ * background color (used for light/dark foreground polarity and tint).
  *
  * @param {Object} params
- * @returns {Promise<number>}
+ * @returns {Promise<{alpha: number, sample: {r:number,g:number,b:number}, noise:number}>}
  */
-export async function getWallpaperAlpha(params) {
+export async function getWallpaperClockState(params) {
     const {
         uri,
         isColor,
@@ -106,91 +195,57 @@ export async function getWallpaperAlpha(params) {
     });
     const cacheKey = serializeClockAlphaIdentity(identity);
 
-    if (hasCache(cacheKey))
-        return getCache(cacheKey);
+    const memorized = _clockStateMemory.get(cacheKey);
+    if (memorized)
+        return memorized;
 
-    // Single-flight coalescing: await an identical in-flight query if active
     if (_inFlightAlphaQueries.has(cacheKey)) {
         CacheMetrics.coalescedRequests++;
         return _inFlightAlphaQueries.get(cacheKey);
     }
 
     const queryPromise = (async () => {
-        let bgR = 40, bgG = 40, bgB = 40; // Dark grey default fallback
-        let bgNoise = 0.0;
+        const { bgR, bgG, bgB, bgNoise } = await sampleClockBackground(
+            params, targetFilePath, transitionInfo
+        );
 
-        if (isColor) {
-            const c1 = parseHexColor(primaryColor);
-            const c2 = parseHexColor(secondaryColor);
-            if (shadingType === 0) {
-                bgR = c1.r;
-                bgG = c1.g;
-                bgB = c1.b;
-            } else if (shadingType === 1) {
-                // Upper third average is roughly 17.5% of the transition from color1 to color2
-                bgR = c1.r + (c2.r - c1.r) * 0.175;
-                bgG = c1.g + (c2.g - c1.g) * 0.175;
-                bgB = c1.b + (c2.b - c1.b) * 0.175;
-            } else {
-                // Horizontal gradient average across the screen
-                bgR = (c1.r + c2.r) / 2;
-                bgG = (c1.g + c2.g) / 2;
-                bgB = (c1.b + c2.b) / 2;
-            }
-        } else if (targetFilePath) {
-            try {
-                let pixbuf;
-                if (transitionInfo?.isTransition && transitionInfo.from && transitionInfo.to) {
-                    const [pbFrom, pbTo] = await Promise.all([
-                        loadScaledWallpaperPixbuf(transitionInfo.from, 256, 256, true),
-                        loadScaledWallpaperPixbuf(transitionInfo.to, 256, 256, true),
-                    ]);
-                    pixbuf = blendPixbufs(pbFrom, pbTo, transitionInfo.progress);
-                } else {
-                    pixbuf = await loadScaledWallpaperPixbuf(targetFilePath, 256, 256, true);
-                }
-
-                const bgSettings = getBgSettings();
-                const pictureOptions = bgSettings ? bgSettings.get_string('picture-options') : 'zoom';
-                const monitor = Main.layoutManager?.primaryMonitor || { width: 1920, height: 1080 };
-
-                const sampled = sampleClockRegionLuminance(pixbuf, pictureOptions, monitor);
-                bgR = sampled.bgR;
-                bgG = sampled.bgG;
-                bgB = sampled.bgB;
-                bgNoise = sampled.bgNoise;
-            } catch (e) {
-                _logError(`[WACK/AlphaManager] Failed to read/scale wallpaper for luminance: ${e}`);
-            }
+        let alpha = hasCache(cacheKey) ? getCache(cacheKey) : null;
+        if (typeof alpha !== 'number') {
+            alpha = computeClockAlpha(bgR, bgG, bgB, bgNoise);
+            setCache(cacheKey, alpha);
+            saveCache();
         }
 
-        const contrastLc = getApcaContrast(255, 255, 255, bgR, bgG, bgB);
-        const absLc = Math.abs(contrastLc);
-        const contrastFactor = Math.max(0, Math.min(1, (60.0 - absLc) / 40.0));
-
-        const maxVal = Math.max(bgR, bgG, bgB);
-        const minVal = Math.min(bgR, bgG, bgB);
-        const chroma = (maxVal - minVal) / 255.0;
-        let factor = contrastFactor * (1.0 - 0.5 * chroma);
-
-        if (bgNoise > 0.0) {
-            const bgLuminance = (0.2126 * bgR + 0.7152 * bgG + 0.0722 * bgB) / 255.0;
-            const noiseScale = Math.min(1.0, 0.4 + 0.6 * (bgLuminance / 0.35));
-            const noiseFactor = Math.min(1.0, bgNoise * 25.0) * noiseScale;
-            factor = Math.max(factor, noiseFactor);
-        }
-
-        const alpha = 0.6 + (0.25 * factor);
-
-        setCache(cacheKey, alpha);
-        saveCache();
-        return alpha;
+        const state = {
+            alpha,
+            sample: {
+                r: Math.round(bgR),
+                g: Math.round(bgG),
+                b: Math.round(bgB),
+            },
+            noise: bgNoise,
+        };
+        rememberClockState(cacheKey, state);
+        return state;
     })();
 
     _inFlightAlphaQueries.set(cacheKey, queryPromise);
     return queryPromise.finally(() => {
         _inFlightAlphaQueries.delete(cacheKey);
     });
+}
+
+/**
+ * Calculates the ideal clock opacity (alpha) based on the background
+ * color/wallpaper behind the clock.
+ * Uses single-flight request coalescing to prevent redundant calculations.
+ *
+ * @param {Object} params
+ * @returns {Promise<number>}
+ */
+export async function getWallpaperAlpha(params) {
+    const state = await getWallpaperClockState(params);
+    return state.alpha;
 }
 
 /**
