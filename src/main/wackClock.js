@@ -7,20 +7,12 @@ import St from 'gi://St';
 import Gettext from 'gettext';
 
 import { HINT_TIMEOUT, CROSSFADE_TIME, getPrettyDate } from './constants.js';
-import { VERTICAL_BOX } from './mainUtils.js';
-import { getClockTintColor, getHintTextStyle } from './colorUtils.js';
+import { getClockWeight } from './clockWeights.js';
+import { VERTICAL_BOX, getClutterBackend } from './mainUtils.js';
+import { resolveClockForegroundPalette, getHintTextStyle } from './colorUtils.js';
 import { createKawaseBlurEffect } from './kawaseBlurEffect.js';
 
 const shellGettext = Gettext.domain('gnome-shell').gettext.bind(Gettext.domain('gnome-shell'));
-
-const CLOCK_WEIGHTS = {
-    light: 300,
-    regular: 400,
-    medium: 500,
-    semibold: 600,
-    bold: 700,
-    heavy: 800,
-};
 
 /**
  * WackClock handles the custom clock widget for the lock screen.
@@ -79,8 +71,7 @@ export const WackClock = GObject.registerClass(
                 'changed::clock-format', () => this._updateTime(), this);
 
             // Update the hint based on whether the device is in touch mode
-            // get_context() was added in GNOME 48; fall back to Clutter.get_default_backend() on 47.
-            const backend = this.get_context ? this.get_context().get_backend() : Clutter.get_default_backend();
+            const backend = getClutterBackend(this);
             this._seat = backend.get_default_seat();
             this._seat.connectObject('notify::touch-mode',
                 this._updateHint.bind(this), this);
@@ -180,19 +171,26 @@ export const WackClock = GObject.registerClass(
             return 1.0; // Statically white text
         }
 
-        setWallpaperAlpha(alpha, promptColor = null) {
+        setWallpaperAlpha(alpha, promptColor = null, clockSample = null) {
             this._alpha = alpha;
             this._promptColor = promptColor;
+            this._clockSample = clockSample;
             this._applyTextStyle();
             if (this._hint)
                 this._hint.set_style(getHintTextStyle(promptColor, alpha));
+        }
+
+        _getClockSample() {
+            if (this._clockSample)
+                return this._clockSample;
+            return this._promptColor?.visualState?.sourceColor ?? this._promptColor;
         }
 
         /**
          * @param {string} weight A key of CLOCK_WEIGHTS; unknown values keep the stylesheet weight.
          */
         setWeight(weight) {
-            this._weight = CLOCK_WEIGHTS[weight] ?? null;
+            this._weight = getClockWeight(weight);
             this._applyTextStyle();
         }
 
@@ -206,21 +204,35 @@ export const WackClock = GObject.registerClass(
         }
 
         _applyTextStyle() {
-            const tint = (this._tint && getClockTintColor(this._promptColor)) || { r: 255, g: 255, b: 255 };
-            // Until the wallpaper is sampled, keep the stylesheet colours.
-            const color = this._alpha == null
+            const palette = resolveClockForegroundPalette(this._getClockSample(), {
+                tinted: Boolean(this._tint),
+            });
+            const alpha = this._alpha == null
+                ? null
+                : (palette.useDarkForeground ? Math.max(this._alpha, 0.88) : this._alpha);
+            const timeColor = alpha == null
                 ? ''
-                : `color: rgba(${tint.r}, ${tint.g}, ${tint.b}, ${this._alpha});`;
+                : `color: rgba(${palette.timeColor.r}, ${palette.timeColor.g}, ${palette.timeColor.b}, ${alpha});`;
+            const dateColor = alpha == null
+                ? ''
+                : `color: rgba(${palette.dateColor.r}, ${palette.dateColor.g}, ${palette.dateColor.b}, ${alpha});`;
             const weight = this._weight ? `font-weight: ${this._weight};` : '';
-            const shadow = 'text-shadow: none;';
-            this._time.set_style((color + weight + shadow) || null);
-            this._dateOutput.set_style((color + shadow) || null);
+            const shadow = alpha != null && palette.shadowAlpha > 0.02
+                ? `text-shadow: 0 1px 6px rgba(${palette.shadowColor.r}, ${palette.shadowColor.g}, ${palette.shadowColor.b}, ${palette.shadowAlpha.toFixed(3)});`
+                : 'text-shadow: none;';
+            this._time.set_style((timeColor + weight + shadow) || null);
+            this._dateOutput.set_style((dateColor + shadow) || null);
             this._updateClockBlur();
         }
 
         _updateClockBlur() {
-            const tint = (this._tint && getClockTintColor(this._promptColor)) || { r: 255, g: 255, b: 255 };
-            const tintAlpha = this._alpha != null ? this._alpha : 0.4;
+            const palette = resolveClockForegroundPalette(this._getClockSample(), {
+                tinted: Boolean(this._tint),
+            });
+            const tint = palette.timeColor;
+            const tintAlpha = this._alpha != null
+                ? (palette.useDarkForeground ? Math.max(this._alpha, 0.88) : this._alpha)
+                : 0.4;
             const blurParams = {
                 mode: 2,
                 radius: 20,

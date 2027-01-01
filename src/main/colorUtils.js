@@ -578,19 +578,91 @@ export function getHintTextStyle(visualStateOrLightness, wallpaperAlpha = null) 
     return `color: rgba(255, 255, 255, ${colorAlpha.toFixed(3)}) !important; text-shadow: 0 1px 7px rgba(0, 0, 0, ${shadowAlpha.toFixed(3)}) !important;`;
 }
 
+// macOS-style adaptive semantic label colors: white on dark wallpapers,
+// graphite (not pure black) on bright wallpapers.
+export const CLOCK_LIGHT_TEXT = Object.freeze({ r: 255, g: 255, b: 255 });
+export const CLOCK_LIGHT_DATE = Object.freeze({ r: 238, g: 238, b: 238 });
+export const CLOCK_DARK_TEXT = Object.freeze({ r: 29, g: 29, b: 31 });
+export const CLOCK_DARK_DATE = Object.freeze({ r: 58, g: 58, b: 62 });
+
+function extractSampleColor(color) {
+    const source = color?.visualState?.sourceColor ?? color;
+    return {
+        r: clamp255(source?.r ?? 40),
+        g: clamp255(source?.g ?? 40),
+        b: clamp255(source?.b ?? 40),
+    };
+}
+
 /**
- * Light, softly saturated shade of the wallpaper hue for the lockscreen clock.
- * @param {object|null} promptColor Result of getWallpaperPromptColor()
+ * Light (or deep, for bright wallpapers) hue-preserving tint for the clock.
+ * @param {object|null} promptColor Wallpaper sample or prompt color result
+ * @param {{dark?: boolean, darkBackground?: boolean}|boolean} [options]
  * @returns {{r: number, g: number, b: number}|null}
  */
-export function getClockTintColor(promptColor) {
+export function getClockTintColor(promptColor, options = {}) {
     if (!promptColor)
         return null;
+    const dark = typeof options === 'boolean'
+        ? options
+        : Boolean(options.dark ?? options.darkBackground);
     // Raw wallpaper sample; promptColor.r/g/b is already blended for the chip.
-    const source = promptColor.visualState?.sourceColor ?? promptColor;
-    const { h, s } = rgbToHsl(source.r ?? 255, source.g ?? 255, source.b ?? 255);
-    const tint = hslToRgb(h, Math.min(s, 0.55), 0.88);
+    const source = extractSampleColor(promptColor);
+    const { h, s } = rgbToHsl(source.r, source.g, source.b);
+    const tint = dark
+        ? hslToRgb(h, Math.min(s, 0.38), 0.24)
+        : hslToRgb(h, Math.min(s, 0.55), 0.88);
     return { r: Math.round(tint.r), g: Math.round(tint.g), b: Math.round(tint.b) };
+}
+
+/**
+ * Resolves a readable macOS-like clock palette for a background sample:
+ * picks white vs graphite using APCA contrast, applies an optional
+ * hue-preserving tint (pastel on dark, deep on bright), and adds a subtle
+ * shadow hint only when neither polarity has strong contrast.
+ */
+export function resolveClockForegroundPalette(sampleColor, { tinted = false } = {}) {
+    const bg = extractSampleColor(sampleColor);
+    const whiteContrast = Math.abs(getApcaContrast(255, 255, 255, bg.r, bg.g, bg.b));
+    const darkContrast = Math.abs(getApcaContrast(29, 29, 31, bg.r, bg.g, bg.b));
+    // Prefer the existing light-on-dark look unless dark is clearly better.
+    const useDarkForeground = darkContrast > whiteContrast + 1.0;
+
+    let timeColor = useDarkForeground ? { ...CLOCK_DARK_TEXT } : { ...CLOCK_LIGHT_TEXT };
+    if (tinted) {
+        const tint = getClockTintColor(bg, { dark: useDarkForeground });
+        if (tint)
+            timeColor = tint;
+    }
+
+    let dateColor;
+    if (tinted) {
+        // Dim the date slightly toward the sampled backdrop while keeping the
+        // same hue identity and polarity.
+        dateColor = blendOverOpaque(bg, timeColor, 0.82);
+    } else {
+        dateColor = useDarkForeground ? { ...CLOCK_DARK_DATE } : { ...CLOCK_LIGHT_DATE };
+    }
+
+    const bestContrast = Math.max(whiteContrast, darkContrast);
+    const shadowAlpha = bestContrast < 45
+        ? clamp01((45 - bestContrast) / 45) * 0.35
+        : 0;
+
+    return {
+        useDarkForeground,
+        timeColor,
+        dateColor,
+        whiteContrast,
+        darkContrast,
+        shadowAlpha,
+        shadowColor: useDarkForeground ? { r: 255, g: 255, b: 255 } : { r: 0, g: 0, b: 0 },
+    };
+}
+
+export function getAlertTextStyle(visualStateOrLightness) {
+    const shadowAlpha = getHintTextShadowAlpha(visualStateOrLightness);
+    return `color: rgba(255, 180, 171, 0.960) !important; text-shadow: 0 1px 7px rgba(0, 0, 0, ${shadowAlpha.toFixed(3)}) !important;`;
 }
 
 export function getPromptMessageStyle(visualStateOrLightness, wallpaperAlpha = null) {

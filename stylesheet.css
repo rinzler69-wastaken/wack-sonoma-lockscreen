@@ -268,6 +268,83 @@
     border: none !important;
 }
 
+/* GNOME 51+ wraps _entry and _defaultButtonWell inside _entryArea alongside
+   cancelButton and a matching width spacer inside _mainBox. Restore
+   compact Sonoma pill geometry: compact row spacing (GNOME 51 drops
+   the base button-box spacing), clear the oversized 20px entry-area margins,
+   size the 34px cancel button explicitly, and reserve right padding for the
+   overlaid eye/submit control. */
+.unlock-dialog .wack-cupertino-prompt .wack-has-entry-area.login-dialog-prompt-layout,
+.unlock-dialog .wack-cupertino-prompt.wack-has-entry-area.login-dialog-prompt-layout {
+    width: 19.2em !important;
+}
+
+.wack-cupertino-prompt .wack-has-entry-area .login-dialog-button-box,
+.wack-cupertino-prompt.wack-has-entry-area .login-dialog-button-box {
+    spacing: 9px !important;
+}
+
+.wack-cupertino-prompt .wack-has-entry-area .login-dialog-input-well,
+.wack-cupertino-prompt.wack-has-entry-area .login-dialog-input-well {
+    margin: 0 !important;
+}
+
+.wack-cupertino-prompt .wack-has-entry-area .login-dialog-prompt-entry-area,
+.wack-cupertino-prompt.wack-has-entry-area .login-dialog-prompt-entry-area {
+    margin: 0 !important;
+}
+
+.wack-cupertino-prompt .wack-has-entry-area .login-dialog-prompt-entry,
+.wack-cupertino-prompt.wack-has-entry-area .login-dialog-prompt-entry {
+    padding: 0 2.6em 0 12px !important;
+}
+
+.wack-cupertino-prompt .wack-has-entry-area .login-dialog-prompt-entry:rtl,
+.wack-cupertino-prompt.wack-has-entry-area .login-dialog-prompt-entry:rtl {
+    padding: 0 12px 0 2.6em !important;
+}
+
+.wack-cupertino-prompt .wack-has-entry-area .login-dialog-default-button-well,
+.wack-cupertino-prompt.wack-has-entry-area .login-dialog-default-button-well {
+    margin-right: 6px !important;
+}
+
+.wack-cupertino-prompt .wack-has-entry-area .login-dialog-default-button-well:rtl,
+.wack-cupertino-prompt.wack-has-entry-area .login-dialog-default-button-well:rtl {
+    margin-right: 0 !important;
+    margin-left: 6px !important;
+}
+
+/* Keep the lock-screen cancel button a 34px circle on GNOME 51. It stays
+   hidden by JS until a multi-step prompt actually needs it. */
+.unlock-dialog .wack-cupertino-prompt .wack-has-entry-area .login-dialog-button.cancel-button {
+    background-color: rgba(236, 236, 236, 0.175);
+    color: rgba(255, 255, 255, 0.85) !important;
+    margin: 0 !important;
+    padding: 0.5px !important;
+    height: 34px !important;
+    width: 34px !important;
+    border-radius: 9999px !important;
+    border: 1px solid transparent !important;
+    box-shadow: none;
+}
+
+.unlock-dialog .wack-cupertino-prompt .wack-has-entry-area .login-dialog-button.cancel-button:hover {
+    box-shadow: inset 0 0 8px rgba(255, 255, 255, 0.26) !important;
+    color: #ffffff !important;
+}
+
+.unlock-dialog .wack-cupertino-prompt .wack-has-entry-area .login-dialog-button.cancel-button:focus {
+    box-shadow: none !important;
+    color: #ffffff !important;
+    border: 1px solid rgba(255, 255, 255, 0.8) !important;
+    outline: none !important;
+}
+
+.unlock-dialog .wack-cupertino-prompt .wack-has-entry-area .login-dialog-button.cancel-button:active {
+    box-shadow: inset 0 0 8px rgba(255, 255, 255, 0.22) !important;
+}
+
 /* ── Action Buttons (A11y, Session, Auth) ─────────────────────────────────── */
 
 .unlock-dialog .login-dialog-button.a11y-button,
@@ -401,6 +478,60 @@
     text-align: center !important;
     text-wrap: wrap !important;
     text-shadow: 0 1px 7px rgba(0, 0, 0, 0.225);
+}
+
+/* Cupertino message hierarchy: compact alert below the entry, not a gap. */
+.unlock-dialog .login-dialog-message.wack-cupertino-message,
+.wack-cupertino-message {
+    margin-top: 10px !important;
+    margin-bottom: 0 !important;
+    min-height: 0 !important;
+    padding: 0 8px !important;
+    font-size: 13px !important;
+    font-weight: 500 !important;
+}
+
+.unlock-dialog .login-dialog-message.wack-cupertino-message.login-dialog-message-warning,
+.wack-cupertino-message.login-dialog-message-warning {
+    color: rgba(255, 180, 171, 0.96) !important;
+    font-weight: 600 !important;
+}
+
+/* ── Cupertino: GNOME 51 password eye (replaces submit chevron) ───────── */
+
+.wack-cupertino-eye {
+    width: 30px;
+    height: 30px;
+    min-width: 30px;
+    min-height: 30px;
+    padding: 0 !important;
+    margin: 0 !important;
+    border: none !important;
+    border-radius: 9999px !important;
+    background-color: transparent !important;
+    background-image: none !important;
+    box-shadow: none !important;
+    color: rgba(255, 255, 255, 0.78);
+}
+
+.wack-cupertino-eye:hover {
+    background-color: rgba(255, 255, 255, 0.10) !important;
+    color: #ffffff;
+}
+
+.wack-cupertino-eye:active {
+    background-color: rgba(255, 255, 255, 0.18) !important;
+}
+
+.wack-cupertino-eye:focus {
+    border: 1px solid rgba(255, 255, 255, 0.8) !important;
+    outline: none !important;
+}
+
+.wack-cupertino-eye StIcon,
+.wack-cupertino-eye-icon {
+    icon-size: 16px;
+    -st-icon-style: symbolic;
 }
 
 /* Base transparent border to match box models between prompt and list */

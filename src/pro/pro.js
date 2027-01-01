@@ -17,7 +17,7 @@ import { GdmAvatarManager } from './gdmAvatarManager.js';
 import { GdmAnimationController } from './gdmAnimationController.js';
 import { GdmPowerButtons } from './gdmPowerButtons.js';
 import { GdmAuthState, GdmAuthStateController } from './gdmAuthState.js';
-import { PasswordIndicators, connectFailureShake } from '../main/passwordField.js';
+import { PasswordIndicators, connectFailureShake, syncPasswordEye, destroyPasswordEye } from '../main/passwordField.js';
 
 const MESSAGE_PROMPT_GAP = 48;
 
@@ -282,7 +282,9 @@ export class GdmManager {
 
                 if (dialog._authPrompt) {
                     dialog._authPrompt.remove_style_class_name('wack-cupertino-prompt');
+                    dialog._authPrompt.remove_style_class_name('wack-has-entry-area');
                     dialog._authPrompt.remove_style_class_name('wack-gdm-legacy-prompt');
+                    syncPasswordEye(dialog._authPrompt, false);
                     this._clearCupertinoPromptBackground();
                     dialog._authPrompt.translation_x = 0;
                     dialog._authPrompt.translation_y = 0;
@@ -658,6 +660,10 @@ export class GdmManager {
             };
         }
 
+        if (dialog._authPrompt._entryArea)
+            dialog._authPrompt.add_style_class_name('wack-has-entry-area');
+
+        syncPasswordEye(dialog._authPrompt, this._selectedPromptMode === 'cupertino');
         connectFailureShake(dialog._authPrompt, this,
             () => this._selectedPromptMode === 'cupertino');
         this._applyUserPresentation(this._currentWallpaperMetadata ?? null);
@@ -774,6 +780,8 @@ export class GdmManager {
         this._powerButtons.teardown();
         this._passwordIndicators?.destroy();
         this._passwordIndicators = null;
+        if (dialogAlive && dialog?._authPrompt)
+            destroyPasswordEye(dialog._authPrompt);
         Main.panel.remove_style_class_name('wack-status-corner');
         if (dialogAlive)
             dialog?._authPrompt?._userVerifier?.disconnectObject(this);
@@ -839,6 +847,7 @@ export class GdmManager {
                 dialog._authPrompt.translation_x = 0;
                 dialog._authPrompt.translation_y = 0;
                 dialog._authPrompt.remove_style_class_name('wack-cupertino-prompt');
+                dialog._authPrompt.remove_style_class_name('wack-has-entry-area');
                 this._clearCupertinoPromptBackground();
                 this._clearBottomButtonsBackground();
                 if (dialog._authPrompt._message)
