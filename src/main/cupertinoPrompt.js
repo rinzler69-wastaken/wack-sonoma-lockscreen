@@ -25,6 +25,7 @@ export const WackCupertinoRestPrompt = GObject.registerClass(
             this._lastAvatarColor = null;
             this._lastVisualState = null;
             this._lastClockAlpha = null;
+            this._disposed = false;
 
             this._userWell = new St.Bin({
                 x_expand: true,
@@ -60,30 +61,37 @@ export const WackCupertinoRestPrompt = GObject.registerClass(
             this.add_child(this._hintBoxWrapper);
 
             this._user = null;
-            this.connectObject('destroy', () => {
-                if (this._user) {
-                    this._user.disconnectObject(this);
-                    this._user = null;
-                }
-                if (this._avatarButton) {
-                    const avatar = this._avatarButton.get_child();
-                    if (avatar && avatar._wackOrigUpdate) {
-                        avatar.update = avatar._wackOrigUpdate;
-                        delete avatar._wackOrigUpdate;
-                    }
-                    this._avatarButton.disconnectObject(this);
-                    this._avatarButton = null;
-                }
-                this._hintBox = null;
-                this._hintBoxWrapper = null;
-                this._hintLabel = null;
-                this._userWell = null;
-            }, this);
-
             this.setUser(user);
         }
 
+        dispose() {
+            if (this._disposed)
+                return;
+            this._disposed = true;
+            if (this._user) {
+                this._user.disconnectObject(this);
+                this._user = null;
+            }
+            if (this._avatarButton) {
+                const avatar = this._avatarButton.get_child();
+                if (avatar && avatar._wackOrigUpdate) {
+                    avatar.update = avatar._wackOrigUpdate;
+                    delete avatar._wackOrigUpdate;
+                }
+                this._avatarButton.disconnectObject(this);
+                this._avatarButton = null;
+            }
+            if (this._hintBox)
+                this._hintBox.remove_all_transitions();
+            this._hintBox = null;
+            this._hintBoxWrapper = null;
+            this._hintLabel = null;
+            this._userWell = null;
+        }
+
         setUser(user) {
+            if (this._disposed)
+                return;
             if (this._user) {
                 this._user.disconnectObject(this);
                 this._user = null;
@@ -151,6 +159,8 @@ export const WackCupertinoRestPrompt = GObject.registerClass(
         }
 
         _applyUserLabelStyle() {
+            if (this._disposed)
+                return;
             const userWidget = this._userWell ? this._userWell.get_child() : null;
             const label = userWidget ? userWidget._label : null;
             if (!label) return;
@@ -162,13 +172,15 @@ export const WackCupertinoRestPrompt = GObject.registerClass(
         }
 
         _applyHintLabelStyle() {
-            if (!this._hintLabel) return;
+            if (this._disposed || !this._hintLabel) return;
             if (this._lastVisualState || this._lastClockAlpha != null) {
                 this._hintLabel.set_style(getHintTextStyle(this._lastVisualState, this._lastClockAlpha));
             }
         }
 
         updateVisuals(promptColor, alpha = null) {
+            if (this._disposed)
+                return;
             if (promptColor)
                 this._lastVisualState = promptColor;
             if (alpha != null)
@@ -189,6 +201,8 @@ export const WackCupertinoRestPrompt = GObject.registerClass(
         }
 
         updateAvatarVibrancy(avatarColor) {
+            if (this._disposed)
+                return;
             if (avatarColor)
                 this._lastAvatarColor = avatarColor;
             const color = this._lastAvatarColor;
@@ -235,23 +249,29 @@ export const WackCupertinoRestPrompt = GObject.registerClass(
 
 
         setHintText(text) {
+            if (this._disposed)
+                return;
             this._currentText = text ?? '';
             this._updateHintLabel();
         }
 
         setNotifCount(count) {
+            if (this._disposed)
+                return;
             this._currentCount = count ?? 0;
             this._updateHintLabel();
         }
 
         setHint(text, count = 0) {
+            if (this._disposed)
+                return;
             this._currentText = text ?? '';
             this._currentCount = count ?? 0;
             this._updateHintLabel();
         }
 
         _updateHintLabel() {
-            if (!this._hintLabel) return;
+            if (this._disposed || !this._hintLabel) return;
 
             // Invalidate StLabel's cached shadow pipeline (st_label_set_text clears text_shadow_pipeline)
             this._hintLabel.text = '';

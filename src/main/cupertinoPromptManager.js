@@ -23,7 +23,23 @@ export class CupertinoPromptManager {
         this.hintIsToggle = false;
         this.baseHintText = '';
         this.toggleHintText = '';
-        this._authPromptAllocationId = 0;
+        this._authPromptConnected = false;
+        this._destroyed = false;
+    }
+
+    _clearHintTimers() {
+        if (this.hintCycleId) {
+            GLib.source_remove(this.hintCycleId);
+            this.hintCycleId = null;
+        }
+        if (this.inhibitHintTimeoutId) {
+            GLib.source_remove(this.inhibitHintTimeoutId);
+            this.inhibitHintTimeoutId = null;
+        }
+    }
+
+    _actorAtStage(actor) {
+        return !this._destroyed && Boolean(actor && actor.get_stage && actor.get_stage());
     }
 
     triggerSwitchUser() {
@@ -46,7 +62,8 @@ export class CupertinoPromptManager {
     }
 
     createCupertinoRestPrompt() {
-        if (this.restPromptContainer) return;
+        if (this._destroyed || this.restPromptContainer) return;
+        if (this._extension._dialogUnavailable || !this._extension._dialog) return;
 
         this.restPromptContainer = new St.BoxLayout({
             style_class: 'wack-cupertino-rest',
@@ -86,6 +103,8 @@ export class CupertinoPromptManager {
     }
 
     showInhibitHint(message) {
+        if (this._destroyed || this._extension._dialogUnavailable || !this._extension._dialog)
+            return;
         if (this.inhibitHintTimeoutId) {
             GLib.source_remove(this.inhibitHintTimeoutId);
             this.inhibitHintTimeoutId = null;
@@ -132,9 +151,13 @@ export class CupertinoPromptManager {
         }
 
         this.inhibitHintTimeoutId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 3, () => {
-            this.showingInhibitHint = false;
-            this._extension._showingInhibitHint = false;
             this.inhibitHintTimeoutId = null;
+            if (this._destroyed)
+                return GLib.SOURCE_REMOVE;
+
+            this.showingInhibitHint = false;
+            if (this._extension)
+                this._extension._showingInhibitHint = false;
 
             if (wackActor)
                 wackActor.remove_all_transitions();
@@ -144,29 +167,35 @@ export class CupertinoPromptManager {
             const fadeOutDuration = 150;
             const fadeInDuration = 150;
 
-            if (wackActor) {
+            if (wackActor && this._actorAtStage(wackActor)) {
                 wackActor.ease({
                     opacity: 0,
                     duration: fadeOutDuration,
                     mode: Clutter.AnimationMode.EASE_OUT_QUAD,
                     onComplete: () => {
+                        if (this._destroyed || !this._actorAtStage(wackActor))
+                            return;
                         if (clockManager.overflowActive) {
-                            this._extension._notifManager.enforceCardLimit(this._extension._dialog._notificationsBox);
+                            if (this._extension?._dialog?._notificationsBox)
+                                this._extension._notifManager.enforceCardLimit(this._extension._dialog._notificationsBox);
                         } else {
                             wackActor.text = clockManager.hintText;
                             clockManager.positionHint();
                         }
-                        wackActor.ease({ opacity: 255, duration: fadeInDuration, mode: Clutter.AnimationMode.EASE_IN_QUAD });
+                        if (this._actorAtStage(wackActor))
+                            wackActor.ease({ opacity: 255, duration: fadeInDuration, mode: Clutter.AnimationMode.EASE_IN_QUAD });
                     }
                 });
             }
 
-            if (cupertinoActor) {
+            if (cupertinoActor && this._actorAtStage(cupertinoActor)) {
                 cupertinoActor.ease({
                     opacity: 0,
                     duration: fadeOutDuration,
                     mode: Clutter.AnimationMode.EASE_OUT_QUAD,
                     onComplete: () => {
+                        if (this._destroyed || !this._actorAtStage(cupertinoActor))
+                            return;
                         if (this.restPrompt) {
                             this.hintIsToggle = false;
                             const nativeCount = this._extension._notifManager.getNativeNotifCount();
@@ -178,14 +207,18 @@ export class CupertinoPromptManager {
                             this.restPrompt.setHintText(baseText);
                             this.restPrompt.setNotifCount(count);
                         }
-                        cupertinoActor.ease({
-                            opacity: 255,
-                            duration: fadeInDuration,
-                            mode: Clutter.AnimationMode.EASE_IN_QUAD,
-                            onComplete: () => this.updateCupertinoHintCycle()
-                        });
+                        if (this._actorAtStage(cupertinoActor)) {
+                            cupertinoActor.ease({
+                                opacity: 255,
+                                duration: fadeInDuration,
+                                mode: Clutter.AnimationMode.EASE_IN_QUAD,
+                                onComplete: () => this.updateCupertinoHintCycle()
+                            });
+                        }
                     }
                 });
+            } else if (cupertinoActor) {
+                cupertinoActor.opacity = 255;
             }
             return GLib.SOURCE_REMOVE;
         });
@@ -222,7 +255,7 @@ export class CupertinoPromptManager {
     }
 
     updateCupertinoHintCycle() {
-        if (!this.restPrompt) return;
+        if (this._destroyed || !this.restPrompt) return;
 
         const nativeCount = this._extension._notifManager.getNativeNotifCount();
         const shouldCycle = this._extension._lockscreenMode === 'cupertino' &&
@@ -237,22 +270,36 @@ export class CupertinoPromptManager {
                 this.restPrompt.setHintText(this.baseHintText);
 
                 this.hintCycleId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 8, () => {
+                    if (this._destroyed || !this.restPrompt) {
+                        this.hintCycleId = null;
+                        return GLib.SOURCE_REMOVE;
+                    }
                     this.hintIsToggle = !this.hintIsToggle;
                     const nextText = this.hintIsToggle ? this.toggleHintText : this.baseHintText;
 
                     if (this.restPrompt && this.restPrompt._hintBox) {
                         const hintBox = this.restPrompt._hintBox;
-                        hintBox.ease({
-                            opacity: 0,
-                            duration: CROSSFADE_TIME / 2,
-                            mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-                            onComplete: () => {
-                                if (!this.restPrompt || this.restPrompt._hintBox !== hintBox) return;
-                                const nextCount = this.hintIsToggle ? 0 : this._extension._notifManager.getNativeNotifCount();
-                                this.restPrompt.setHint(nextText, nextCount);
-                                hintBox.ease({ opacity: 255, duration: CROSSFADE_TIME / 2, mode: Clutter.AnimationMode.EASE_IN_QUAD });
-                            }
-                        });
+                        if (this._actorAtStage(hintBox)) {
+                            hintBox.ease({
+                                opacity: 0,
+                                duration: CROSSFADE_TIME / 2,
+                                mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+                                onComplete: () => {
+                                    if (this._destroyed || !this.restPrompt || this.restPrompt._hintBox !== hintBox) return;
+                                    const nextCount = this.hintIsToggle ? 0 : this._extension._notifManager.getNativeNotifCount();
+                                    this.restPrompt.setHint(nextText, nextCount);
+                                    if (this._actorAtStage(hintBox)) {
+                                        hintBox.ease({ opacity: 255, duration: CROSSFADE_TIME / 2, mode: Clutter.AnimationMode.EASE_IN_QUAD });
+                                    } else {
+                                        hintBox.opacity = 255;
+                                    }
+                                }
+                            });
+                        } else {
+                            const nextCount = this.hintIsToggle ? 0 : this._extension._notifManager.getNativeNotifCount();
+                            this.restPrompt.setHint(nextText, nextCount);
+                            hintBox.opacity = 255;
+                        }
                     }
                     return GLib.SOURCE_CONTINUE;
                 });
@@ -274,7 +321,7 @@ export class CupertinoPromptManager {
     }
 
     updateCupertinoRestState(animate = false) {
-        if (this._extension._lockscreenMode !== 'cupertino') return;
+        if (this._destroyed || this._extension._lockscreenMode !== 'cupertino') return;
         const hasNotifs = this._extension._notifManager.hasVisibleNotifs();
 
         if (this.restPromptContainer) {
@@ -292,7 +339,7 @@ export class CupertinoPromptManager {
 
             if (hasNotifs) {
                 const targetOpacity = 0;
-                if (animate) {
+                if (animate && this._actorAtStage(this.restPromptContainer)) {
                     const restPromptContainer = this.restPromptContainer;
                     restPromptContainer.visible = true;
                     restPromptContainer.ease({
@@ -300,7 +347,7 @@ export class CupertinoPromptManager {
                         duration: CROSSFADE_TIME,
                         mode: Clutter.AnimationMode.EASE_OUT_QUAD,
                         onComplete: () => {
-                            if (this.restPromptContainer === restPromptContainer) {
+                            if (!this._destroyed && this.restPromptContainer === restPromptContainer) {
                                 restPromptContainer.visible = false;
                             }
                         },
@@ -316,7 +363,7 @@ export class CupertinoPromptManager {
                 const hintBoxWrapper = restPrompt ? restPrompt._hintBoxWrapper : null;
                 const nameLabel = restPrompt ? (restPrompt._userWell && restPrompt._userWell.get_child() ? restPrompt._userWell.get_child()._label : null) : null;
 
-                if (animate && !this._extension._promptActive) {
+                if (animate && !this._extension._promptActive && this._actorAtStage(this.restPromptContainer)) {
                     this.restPromptContainer.remove_all_transitions();
                     this.restPromptContainer.opacity = 0;
                     this.restPromptContainer.visible = true;
@@ -343,7 +390,7 @@ export class CupertinoPromptManager {
             const targetOpacity = (!this._extension._promptActive && hasNotifs) ? 255 : 0;
             const targetBlur = (!this._extension._promptActive && hasNotifs) ? NOTIF_BLUR_RADIUS : 0;
 
-            if (animate) {
+            if (animate && this._actorAtStage(this._extension._notifManager._notifBox)) {
                 const notifBox = this._extension._notifManager._notifBox;
                 if (targetOpacity > 0) notifBox.visible = true;
                 notifBox.ease({
@@ -351,7 +398,8 @@ export class CupertinoPromptManager {
                     duration: CROSSFADE_TIME,
                     mode: Clutter.AnimationMode.EASE_OUT_QUAD,
                     onComplete: () => {
-                        if (this._extension._notifManager._notifBox === notifBox) notifBox.visible = targetOpacity > 0;
+                        if (!this._destroyed && this._extension && this._extension._notifManager._notifBox === notifBox)
+                            notifBox.visible = targetOpacity > 0;
                     },
                 });
 
@@ -388,7 +436,7 @@ export class CupertinoPromptManager {
         const hintContainer = (this._extension._clockLayoutManager ? this._extension._clockLayoutManager.hintContainer : null) || this._extension._hintContainer;
         if (hintContainer) {
             const targetHintOpacity = (!this._extension._promptActive && hasNotifs) ? 255 : 0;
-            if (animate) {
+            if (animate && this._actorAtStage(hintContainer)) {
                 hintContainer.ease({ opacity: targetHintOpacity, duration: CROSSFADE_TIME, mode: Clutter.AnimationMode.EASE_OUT_QUAD });
             } else {
                 hintContainer.remove_all_transitions();
@@ -401,7 +449,7 @@ export class CupertinoPromptManager {
         const messageLabel = (messageManager && messageManager.label) ? messageManager.label : this._extension._lockscreenMessageLabel;
         if (messageActor && messageLabel && messageLabel.text !== '') {
             const targetMessageOpacity = hasNotifs ? 0 : 255;
-            if (animate) {
+            if (animate && this._actorAtStage(messageActor)) {
                 const messageContainer = messageActor;
                 messageContainer.visible = true;
                 messageContainer.ease({
@@ -409,7 +457,8 @@ export class CupertinoPromptManager {
                     duration: CROSSFADE_TIME,
                     mode: Clutter.AnimationMode.EASE_OUT_QUAD,
                     onComplete: () => {
-                        if (this._extension._getLockscreenMessageActor() === messageContainer) {
+                        if (!this._destroyed && this._extension &&
+                            this._extension._getLockscreenMessageActor() === messageContainer) {
                             messageContainer.visible = targetMessageOpacity > 0;
                         }
                     },
@@ -424,6 +473,8 @@ export class CupertinoPromptManager {
     }
 
     applyPromptModeLayout() {
+        if (this._destroyed || this._extension._dialogUnavailable || !this._extension._dialog)
+            return;
         const promptActor = this._extension._promptActor;
         if (!promptActor)
             return;
@@ -446,10 +497,11 @@ export class CupertinoPromptManager {
             promptActor.y_align = Clutter.ActorAlign.FILL;
             promptActor.y_expand = true;
 
-            if (authPrompt && !this._authPromptAllocationId) {
-                this._authPromptAllocationId = authPrompt.connect('notify::allocation', () => {
+            if (authPrompt && !this._authPromptConnected) {
+                authPrompt.connectObject('notify::allocation', () => {
                     this._extension._onAuthPromptAllocation();
-                });
+                }, this);
+                this._authPromptConnected = true;
             }
 
             if (this._extension._promptActive) {
@@ -475,11 +527,10 @@ export class CupertinoPromptManager {
                 this._extension._origPromptActorYExpand = undefined;
             }
 
-            if (this._authPromptAllocationId) {
-                if (authPrompt) {
-                    authPrompt.disconnect(this._authPromptAllocationId);
-                }
-                this._authPromptAllocationId = 0;
+            if (this._authPromptConnected) {
+                if (authPrompt)
+                    authPrompt.disconnectObject(this);
+                this._authPromptConnected = false;
             }
 
             promptActor.remove_style_class_name('wack-cupertino-prompt');
@@ -488,10 +539,7 @@ export class CupertinoPromptManager {
     }
 
     destroyCupertinoRestPrompt() {
-        if (this.hintCycleId) {
-            GLib.source_remove(this.hintCycleId);
-            this.hintCycleId = null;
-        }
+        this._clearHintTimers();
         if (this.seat) {
             this.seat.disconnectObject(this);
             this.seat = null;
@@ -500,8 +548,8 @@ export class CupertinoPromptManager {
         this.restPrompt = null;
         if (prompt) {
             prompt.disconnectObject(this);
-            if (prompt.get_stage())
-                prompt.destroy();
+            prompt.dispose();
+            prompt.destroy();
         }
         const container = this.restPromptContainer;
         this.restPromptContainer = null;
@@ -511,18 +559,35 @@ export class CupertinoPromptManager {
         }
     }
 
-    teardown() {
-        if (this.inhibitHintTimeoutId) {
-            GLib.source_remove(this.inhibitHintTimeoutId);
-            this.inhibitHintTimeoutId = null;
+    onDialogDestroyed() {
+        this._clearHintTimers();
+        this._destroyed = true;
+        this._authPromptConnected = false;
+        if (this.seat) {
+            this.seat.disconnectObject(this);
+            this.seat = null;
         }
-        if (this._authPromptAllocationId) {
+        const prompt = this.restPrompt;
+        const container = this.restPromptContainer;
+        this.restPrompt = null;
+        this.restPromptContainer = null;
+        if (prompt) {
+            prompt.disconnectObject(this);
+            prompt.dispose();
+        }
+        if (container)
+            container.disconnectObject(this);
+    }
+
+    teardown() {
+        this._clearHintTimers();
+        this._destroyed = true;
+        if (this._authPromptConnected) {
             const dialog = this._extension._dialog;
             const authPrompt = dialog ? (dialog._authPrompt || (dialog._promptBox ? dialog._promptBox._authPrompt : null)) : null;
-            if (authPrompt) {
-                authPrompt.disconnect(this._authPromptAllocationId);
-            }
-            this._authPromptAllocationId = 0;
+            if (authPrompt)
+                authPrompt.disconnectObject(this);
+            this._authPromptConnected = false;
         }
         this.destroyCupertinoRestPrompt();
     }

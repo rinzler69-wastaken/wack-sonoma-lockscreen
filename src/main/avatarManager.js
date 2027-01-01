@@ -9,6 +9,7 @@ export class AvatarManager {
 
     setupCupertinoAvatarOverride() {
         if (this.cupertinoAvatarSetup) return;
+        if (this._extension._dialogUnavailable) return;
         const dialog = this._extension._dialog;
         const authPrompt = dialog?._authPrompt ?? dialog?._promptBox?._authPrompt;
         if (!authPrompt) return;
@@ -33,10 +34,22 @@ export class AvatarManager {
             }
         }
 
-        authPrompt.connectObject('destroy', () => this.teardownCupertinoAvatarOverride(), this);
+        authPrompt.connectObject('destroy', () => this.onDialogDestroyed(), this);
+    }
+
+    onDialogDestroyed() {
+        this.origUpdateUser = null;
+        this.origMethodName = null;
+        this.cupertinoAvatarSetup = false;
     }
 
     teardownCupertinoAvatarOverride() {
+        if (!this.cupertinoAvatarSetup && !this.origUpdateUser)
+            return;
+        if (this._extension._dialogUnavailable || !this._extension._dialog) {
+            this.onDialogDestroyed();
+            return;
+        }
         const dialog = this._extension._dialog;
         const authPrompt = dialog?._authPrompt ?? dialog?._promptBox?._authPrompt;
         if (authPrompt) authPrompt.disconnectObject(this);

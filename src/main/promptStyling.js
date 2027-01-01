@@ -23,6 +23,50 @@ export class PromptStyling {
         this._lastClockAlpha = null;
         this._entryFocusIdleId = null;
         this._blurLive = false;
+        this._promptEntry = null;
+        this._tornDown = false;
+    }
+
+    _isDialogAlive() {
+        const ext = this._extension;
+        return !this._tornDown && Boolean(ext && ext._dialog && !ext._dialogUnavailable);
+    }
+
+    _clearEntryFocusIdle() {
+        if (this._entryFocusIdleId) {
+            GLib.source_remove(this._entryFocusIdleId);
+            this._entryFocusIdleId = null;
+        }
+    }
+
+    _scheduleFocusStyleUpdate(entry) {
+        this._clearEntryFocusIdle();
+        this._entryFocusIdleId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+            this._entryFocusIdleId = null;
+            if (!this._isDialogAlive() || this._promptEntry !== entry)
+                return GLib.SOURCE_REMOVE;
+            if (entry.get_stage())
+                this._updatePromptEntryStyle(entry);
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _getPromptEntry() {
+        if (!this._isDialogAlive())
+            return null;
+        if (this._promptEntry) {
+            if (this._promptEntry.get_stage())
+                return this._promptEntry;
+            this._promptEntry = null;
+        }
+
+        const dialog = this._extension._dialog;
+        const authPrompt = dialog._authPrompt ||
+            (dialog._promptBox ? dialog._promptBox._authPrompt : null);
+        const entry = this.findPromptEntry(authPrompt);
+        if (entry)
+            this._promptEntry = entry;
+        return entry;
     }
 
     findPromptEntry(actor) {
@@ -48,12 +92,13 @@ export class PromptStyling {
     startCursorBlink() {
         this.stopCursorBlink();
 
+        if (!this._isDialogAlive())
+            return;
+
         const dialog = this._extension._dialog;
         if (!dialog) return;
 
-        const authPrompt = dialog._authPrompt ||
-            (dialog._promptBox ? dialog._promptBox._authPrompt : null);
-        const entry = this.findPromptEntry(authPrompt);
+        const entry = this._getPromptEntry();
         const shouldBlink = (this._extension._cursorBlink !== false);
 
         if (entry && entry.clutter_text) {
@@ -66,20 +111,13 @@ export class PromptStyling {
 
         let visible = true;
         this.cursorBlinkTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 500, () => {
-            const currentDialog = this._extension._dialog;
-            if (!currentDialog || !this._extension._promptActive) {
+            if (!this._isDialogAlive() || !this._extension._promptActive) {
                 this.cursorBlinkTimeoutId = null;
                 return GLib.SOURCE_REMOVE;
             }
 
-            const currentAuthPrompt = currentDialog._authPrompt ||
-                (currentDialog._promptBox ? currentDialog._promptBox._authPrompt : null);
-            if (!currentAuthPrompt) {
-                return GLib.SOURCE_CONTINUE;
-            }
-
-            const currentEntry = this.findPromptEntry(currentAuthPrompt);
-            if (!currentEntry || !currentEntry.clutter_text) {
+            const currentEntry = this._getPromptEntry();
+            if (!currentEntry || !currentEntry.clutter_text || !currentEntry.get_stage()) {
                 return GLib.SOURCE_CONTINUE;
             }
 
@@ -107,26 +145,38 @@ export class PromptStyling {
             GLib.source_remove(this.cursorBlinkTimeoutId);
             this.cursorBlinkTimeoutId = null;
         }
-        const dialog = this._extension._dialog;
-        const authPrompt = dialog
-            ? (dialog._authPrompt || (dialog._promptBox ? dialog._promptBox._authPrompt : null))
-            : null;
-        const entry = this.findPromptEntry(authPrompt);
+        if (!this._isDialogAlive())
+            return;
+
+        const entry = this._getPromptEntry();
         if (entry && entry.clutter_text) {
             entry.clutter_text.cursor_blink = false;
             entry.clutter_text.cursor_visible = true;
         }
     }
 
+    onDialogDestroyed() {
+        this._clearEntryFocusIdle();
+        if (this.cursorBlinkTimeoutId) {
+            GLib.source_remove(this.cursorBlinkTimeoutId);
+            this.cursorBlinkTimeoutId = null;
+        }
+        this._promptEntry = null;
+        this._tornDown = true;
+    }
+
     applyPromptEntryBackground(entry, color) {
-        if (!entry)
+        if (!entry || !this._isDialogAlive())
             return;
+
+        this._promptEntry = entry;
 
         const isCupertino = this._extension._lockscreenMode === 'cupertino';
         if (color && !isCupertino)
             color = null;
 
         if (!color) {
+            this._clearEntryFocusIdle();
             entry.disconnectObject(this);
             if (entry.clutter_text)
                 entry.clutter_text.disconnectObject(this);
@@ -152,6 +202,8 @@ export class PromptStyling {
             }
             delete entry._wackColor;
             delete entry._wackPreserveFocus;
+            if (this._promptEntry === entry)
+                this._promptEntry = null;
             return;
         }
 
@@ -167,25 +219,13 @@ export class PromptStyling {
                     return Clutter.EVENT_PROPAGATE;
                 },
                 'key-focus-out', () => {
-                    if (this._entryFocusIdleId) {
-                        GLib.source_remove(this._entryFocusIdleId);
-                        this._entryFocusIdleId = null;
-                    }
-                    this._entryFocusIdleId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
-                        this._entryFocusIdleId = null;
-                        if (entry && entry.get_stage && entry.get_stage())
-                            this._updatePromptEntryStyle(entry);
-                        return GLib.SOURCE_REMOVE;
-                    });
+                    this._scheduleFocusStyleUpdate(entry);
                     return Clutter.EVENT_PROPAGATE;
                 },
                 'destroy', () => {
-                    if (this._entryFocusIdleId) {
-                        GLib.source_remove(this._entryFocusIdleId);
-                        this._entryFocusIdleId = null;
-                    }
-                    if (global.stage)
-                        global.stage.disconnectObject(entry);
+                    this._clearEntryFocusIdle();
+                    if (this._promptEntry === entry)
+                        this._promptEntry = null;
                 },
                 this
             );
@@ -198,16 +238,7 @@ export class PromptStyling {
                         return Clutter.EVENT_PROPAGATE;
                     },
                     'key-focus-out', () => {
-                        if (this._entryFocusIdleId) {
-                            GLib.source_remove(this._entryFocusIdleId);
-                            this._entryFocusIdleId = null;
-                        }
-                        this._entryFocusIdleId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
-                            this._entryFocusIdleId = null;
-                            if (entry && entry.get_stage && entry.get_stage())
-                                this._updatePromptEntryStyle(entry);
-                            return GLib.SOURCE_REMOVE;
-                        });
+                        this._scheduleFocusStyleUpdate(entry);
                         return Clutter.EVENT_PROPAGATE;
                     },
                     'activate', () => {
@@ -256,7 +287,7 @@ export class PromptStyling {
     }
 
     _updatePromptEntryStyle(entry) {
-        if (!entry || !entry.get_stage || !entry.get_stage())
+        if (!this._isDialogAlive() || !entry || !entry.get_stage || !entry.get_stage())
             return;
 
         const color = entry._wackColor;
@@ -350,6 +381,8 @@ export class PromptStyling {
     }
 
     updatePromptMessageStyle(color = null, alpha = null) {
+        if (!this._isDialogAlive())
+            return;
         const dialog = this._extension._dialog;
         const authPrompt = dialog
             ? (dialog._authPrompt || (dialog._promptBox ? dialog._promptBox._authPrompt : null))
@@ -651,11 +684,13 @@ export class PromptStyling {
     }
 
     clearCupertinoPromptBackground() {
+        if (!this._isDialogAlive())
+            return;
         const dialog = this._extension._dialog;
         const authPrompt = dialog
             ? (dialog._authPrompt || (dialog._promptBox ? dialog._promptBox._authPrompt : null))
             : null;
-        const entry = this.findPromptEntry(authPrompt);
+        const entry = this._getPromptEntry() || this.findPromptEntry(authPrompt);
         if (entry)
             this.applyPromptEntryBackground(entry, null);
 
@@ -672,6 +707,8 @@ export class PromptStyling {
     }
 
     clearBottomButtonsBackground() {
+        if (!this._isDialogAlive())
+            return;
         const dialog = this._extension._dialog;
         if (!dialog) return;
 
@@ -706,6 +743,8 @@ export class PromptStyling {
     }
 
     onAuthPromptAllocation() {
+        if (!this._isDialogAlive())
+            return;
         if (!this._extension._promptActor || !this._extension._promptActor.has_style_class_name('wack-cupertino-prompt'))
             return;
 
@@ -768,6 +807,8 @@ export class PromptStyling {
     setBlurLive(live) {
         const boolVal = Boolean(live);
         this._blurLive = boolVal;
+        if (!this._isDialogAlive())
+            return;
         const dialog = this._extension ? this._extension._dialog : null;
         if (!dialog) return;
         const authPrompt = dialog._authPrompt ||
@@ -780,14 +821,16 @@ export class PromptStyling {
     }
 
     teardown() {
-        if (this._entryFocusIdleId) {
-            GLib.source_remove(this._entryFocusIdleId);
-            this._entryFocusIdleId = null;
-        }
+        this._clearEntryFocusIdle();
         this.stopCursorBlink();
-        if (this._extension._dialogUnavailable)
+        if (this._extension._dialogUnavailable || !this._extension._dialog) {
+            this._promptEntry = null;
+            this._tornDown = true;
             return;
+        }
         this.clearCupertinoPromptBackground();
         this.clearBottomButtonsBackground();
+        this._promptEntry = null;
+        this._tornDown = true;
     }
 }

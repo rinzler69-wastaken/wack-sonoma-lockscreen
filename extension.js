@@ -135,6 +135,32 @@ export default class WackLockscreenClockExtension extends Extension {
         this._dialogUnavailable = false;
         dialog.connectObject('destroy', () => {
             this._dialogUnavailable = true;
+            this._wallpaperUpdateSeq = (this._wallpaperUpdateSeq ?? 0) + 1;
+            this._stopSlideClock();
+            this._clearIdleSources();
+            if (this._monitorsChangedTimeoutId) {
+                GLib.source_remove(this._monitorsChangedTimeoutId);
+                this._monitorsChangedTimeoutId = 0;
+            }
+            this._dialog = null;
+            this._promptActor = null;
+            this._mainBox = null;
+            this._originalClock = null;
+            this._origLayout = null;
+            if (this._promptStyling)
+                this._promptStyling.onDialogDestroyed();
+            if (this._cupertinoPromptManager)
+                this._cupertinoPromptManager.onDialogDestroyed();
+            if (this._unlockDialogController)
+                this._unlockDialogController.onDialogDestroyed();
+            if (this._avatarManager)
+                this._avatarManager.onDialogDestroyed();
+            if (this._notifManager)
+                this._notifManager.onDialogDestroyed();
+            if (this._wallpaperManager)
+                this._wallpaperManager.onDialogDestroyed();
+            if (this._messageManager)
+                this._messageManager.onDialogDestroyed();
         }, this);
         this._originalClock = dialog._clock;
         this._injectionManager = new InjectionManager();
@@ -153,10 +179,12 @@ export default class WackLockscreenClockExtension extends Extension {
         if (Main.screenShield) {
             Main.screenShield.connectObject('active-changed', () => {
                 if (Main.screenShield.active) {
-                    this._updateCustomWallpaperOverlay();
-                    this._updateClockAlphaAndPromptColor();
-                    if (this._unlockDialogController)
-                        this._unlockDialogController.syncLiveBlur(this._dialog);
+                    if (!this._dialogUnavailable && this._dialog) {
+                        this._updateCustomWallpaperOverlay();
+                        this._updateClockAlphaAndPromptColor();
+                        if (this._unlockDialogController)
+                            this._unlockDialogController.syncLiveBlur(this._dialog);
+                    }
                 } else {
                     this._stopSlideClock();
                 }
@@ -164,7 +192,7 @@ export default class WackLockscreenClockExtension extends Extension {
 
             if (Main.screenShield._loginManager) {
                 Main.screenShield._loginManager.connectObject('prepare-for-sleep', (_lm, aboutToSuspend) => {
-                    if (!aboutToSuspend) {
+                    if (!aboutToSuspend && !this._dialogUnavailable && this._dialog) {
                         _log('[WACK/Extension] Resumed from sleep/hibernate, refreshing dynamic wallpaper vibrancy');
                         this._updateCustomWallpaperOverlay();
                         this._updateClockAlphaAndPromptColor();
@@ -288,7 +316,7 @@ export default class WackLockscreenClockExtension extends Extension {
             }
             this._monitorsChangedTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 250, () => {
                 this._monitorsChangedTimeoutId = 0;
-                if (!this._isActive)
+                if (!this._isActive || this._dialogUnavailable || !this._dialog)
                     return GLib.SOURCE_REMOVE;
 
                 this._wallpaperManager?.teardown();
@@ -415,11 +443,11 @@ export default class WackLockscreenClockExtension extends Extension {
         // crossfade is timer-driven, so it has to be gated explicitly.
         St.Settings.get().connectObject('notify::enable-animations', syncCupertinoUnlockFade, this);
 
-        this._wackShellStateChangedId = Main.extensionManager.connect('extension-state-changed', (_obj, ext) => {
+        Main.extensionManager.connectObject('extension-state-changed', (_obj, ext) => {
             if (ext.uuid === 'wack-shell@rinzler69-wastaken.github.com') {
                 syncCupertinoUnlockFade();
             }
-        });
+        }, this);
 
         this._settings.connectObject(
             'changed::clock-animation', syncClockAnimation,
@@ -454,6 +482,8 @@ export default class WackLockscreenClockExtension extends Extension {
     }
 
     async _updateClockAlphaAndPromptColor() {
+        if (!this._isActive || !this._dialog || this._dialogUnavailable)
+            return;
         const dialog = this._dialog;
         const seq = ++this._wallpaperUpdateSeq;
 
@@ -660,7 +690,8 @@ export default class WackLockscreenClockExtension extends Extension {
             inactiveWallpaperParams ? getWallpaperPromptColor(inactiveWallpaperParams) : Promise.resolve(null),
         ]);
 
-        if (seq !== this._wallpaperUpdateSeq)
+        if (seq !== this._wallpaperUpdateSeq || !this._isActive ||
+            this._dialogUnavailable || this._dialog !== dialog)
             return;
 
         const alpha = clockState?.alpha ?? 0.6;
@@ -728,6 +759,8 @@ export default class WackLockscreenClockExtension extends Extension {
         _log(`[WACK/Extension] Arming slide clock timer for ${Math.round(delayMs / 1000)}s`);
         this._slideClockTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, delayMs, () => {
             this._slideClockTimeoutId = 0;
+            if (!this._isActive || this._dialogUnavailable || !this._dialog)
+                return GLib.SOURCE_REMOVE;
             if (Main.screenShield && Main.screenShield.active) {
                 _log('[WACK/Extension] Slide clock timer triggered, refreshing wallpaper vibrancy');
                 this._updateCustomWallpaperOverlay();
@@ -744,9 +777,21 @@ export default class WackLockscreenClockExtension extends Extension {
         }
     }
 
+    _clearIdleSources() {
+        if (!this._idleSources)
+            return;
+        for (const id of this._idleSources)
+            GLib.source_remove(id);
+        this._idleSources.clear();
+    }
+
     _idleAdd(priority, func, binding = null) {
         let id;
         const wrapped = () => {
+            if (!this._isActive || this._dialogUnavailable) {
+                this._idleSources.delete(id);
+                return GLib.SOURCE_REMOVE;
+            }
             const result = binding ? func.call(binding) : func();
             if (result === GLib.SOURCE_REMOVE)
                 this._idleSources.delete(id);
@@ -958,10 +1003,7 @@ export default class WackLockscreenClockExtension extends Extension {
             this._unblankManager = null;
         }
 
-        if (this._idleSources) {
-            for (const id of this._idleSources) GLib.source_remove(id);
-            this._idleSources.clear();
-        }
+        this._clearIdleSources();
 
         if (this._unlockDialogController) {
             this._unlockDialogController.uninstall(this._dialog);
@@ -1012,10 +1054,8 @@ export default class WackLockscreenClockExtension extends Extension {
             this._monitorsChangedTimeoutId = 0;
         }
 
-        if (this._wackShellStateChangedId) {
-            Main.extensionManager.disconnect(this._wackShellStateChangedId);
-            this._wackShellStateChangedId = 0;
-        }
+        if (Main.extensionManager)
+            Main.extensionManager.disconnectObject(this);
 
         if (this._settings) {
             this._settings.disconnectObject(this);

@@ -68,9 +68,19 @@ export class LockscreenMessageManager {
         }
     }
 
+    onDialogDestroyed() {
+        this.scrollView = null;
+        this.content = null;
+        this.label = null;
+        this.width = 0;
+        this.height = 0;
+        this.hasOverflow = false;
+    }
+
     teardown(mainBox) {
-        if (this.scrollView && this._extension._dialogUnavailable) {
-            this.scrollView = null;
+        if (this.scrollView && (this._extension._dialogUnavailable || !this._extension._dialog)) {
+            this.onDialogDestroyed();
+            return;
         }
         if (this.scrollView) {
             this.scrollView.disconnectObject(this);

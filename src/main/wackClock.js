@@ -48,6 +48,7 @@ export const WackClock = GObject.registerClass(
             this._dateBlurEffect = null;
             this._blurEnabled = true;
             this._blurLive = false;
+            this._destroyed = false;
 
             this._hint = new St.Label({
                 style_class: 'unlock-dialog-clock-hint',
@@ -84,12 +85,18 @@ export const WackClock = GObject.registerClass(
             // Show the hint only after a period of user inactivity
             this._idleMonitor = global.backend.get_core_idle_monitor();
             this._idleWatchId = this._idleMonitor.add_idle_watch(HINT_TIMEOUT * 1000, () => {
-                this._hint.ease({ opacity: 255, duration: CROSSFADE_TIME });
+                if (!this._destroyed && this._hint && this._hint.get_stage())
+                    this._hint.ease({ opacity: 255, duration: CROSSFADE_TIME });
             });
 
             // Periodically refresh the date string
             this._dateTimeoutId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 60,
-                () => { this._updateDate(); return GLib.SOURCE_CONTINUE; });
+                () => {
+                    if (this._destroyed)
+                        return GLib.SOURCE_CONTINUE;
+                    this._updateDate();
+                    return GLib.SOURCE_CONTINUE;
+                });
 
             this._dateStyle = 'full';
 
@@ -315,6 +322,11 @@ export const WackClock = GObject.registerClass(
          * Clean up timers, monitors, and signal handlers.
          */
         destroy() {
+            if (this._destroyed)
+                return;
+            this._destroyed = true;
+            if (this._hint)
+                this._hint.remove_all_transitions();
             if (this._timeBlurEffect) {
                 if (this._time)
                     this._time.remove_effect(this._timeBlurEffect);

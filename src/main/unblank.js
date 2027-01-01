@@ -18,7 +18,7 @@ export class UnblankManager {
         this._sessionSettings = new Gio.Settings({ schema_id: 'org.gnome.desktop.session' });
         this._timerId = 0;
         this._lastOnBattery = null;
-        this._upowerProxyChangedId = 0;
+        this._destroyed = false;
 
         this._originalActivateFade =
             Main.screenShield._activateFade.bind(Main.screenShield);
@@ -29,18 +29,22 @@ export class UnblankManager {
             'org.freedesktop.UPower',
             '/org/freedesktop/UPower',
             (proxy, error) => {
+                if (this._destroyed || !this._settings)
+                    return;
                 if (error) {
                     _logError(`[WACK/UnblankManager] UPower proxy error: ${error.message}`);
                     return;
                 }
                 this._lastOnBattery = this._upowerProxy.OnBattery;
-                this._upowerProxyChangedId = this._upowerProxy.connect('g-properties-changed', () => {
+                this._upowerProxy.connectObject('g-properties-changed', () => {
+                    if (this._destroyed || !this._upowerProxy || !this._settings)
+                        return;
                     const onBattery = this._upowerProxy.OnBattery;
                     if (onBattery === this._lastOnBattery)
                         return;
                     this._lastOnBattery = onBattery;
                     this._sync();
-                });
+                }, this);
                 this._sync();
             }
         );
@@ -143,21 +147,24 @@ export class UnblankManager {
     }
 
     destroy() {
-        this._settings.disconnectObject(this);
+        if (this._destroyed)
+            return;
+        this._destroyed = true;
+        if (this._settings)
+            this._settings.disconnectObject(this);
         this._cancelTimer();
         this._restore();
 
-        if (this._upowerProxy && this._upowerProxyChangedId) {
-            this._upowerProxy.disconnect(this._upowerProxyChangedId);
-            this._upowerProxyChangedId = 0;
-        }
+        if (this._upowerProxy)
+            this._upowerProxy.disconnectObject(this);
 
-        if (Main.screenShield._becameActiveId !== 0) {
+        if (Main.screenShield && Main.screenShield._becameActiveId !== 0) {
             Main.screenShield.idleMonitor.remove_watch(Main.screenShield._becameActiveId);
             Main.screenShield._becameActiveId = 0;
         }
 
         this._upowerProxy = null;
         this._sessionSettings = null;
+        this._settings = null;
     }
 }

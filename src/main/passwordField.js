@@ -61,6 +61,8 @@ export function replaceWiggleWithShake(actor) {
     const step = i => {
         if (i >= SHAKE_OFFSETS.length)
             return;
+        if (!actor.get_stage || !actor.get_stage())
+            return;
         actor.ease({
             translation_x: SHAKE_OFFSETS[i],
             duration: SHAKE_STEP_MS,
@@ -104,10 +106,15 @@ export function connectFailureShake(authPrompt, owner, shouldShake = () => true)
  * 3. notify::mapped on the entry actor is used purely for resource efficiency:
  *    connecting the keymap modifier listener only while the entry is visible.
  */
+function actorIsOnStage(actor) {
+    return Boolean(actor && actor.get_stage && actor.get_stage());
+}
+
 export class PasswordIndicators {
     constructor(authPrompt) {
         this._authPrompt = authPrompt;
         this._entry = authPrompt._passwordEntry;
+        this._destroyed = false;
         if (!this._entry)
             return;
 
@@ -162,8 +169,8 @@ export class PasswordIndicators {
             this._sync(false, true);
         }, this);
 
-        // The entry (and our box inside it) dies with the prompt; only drop signals.
-        authPrompt.connectObject('destroy', () => this.destroy(false), this);
+        // The entry (and our box inside it) dies with the prompt; only release our own refs.
+        authPrompt.connectObject('destroy', () => this._onAuthPromptDestroyed(), this);
 
         if (this._entry.is_mapped()) {
             this._keymap.connectObject('state-changed', () => this._syncCaps(true), this);
@@ -177,18 +184,20 @@ export class PasswordIndicators {
     }
 
     _sync(animate = true, force = false) {
+        if (this._destroyed)
+            return;
         this._syncCaps(animate, force);
         this._syncLayout(animate, force);
     }
 
     _syncCaps(animate = true, force = false) {
-        if (!this._keymap || !this._capsIcon)
+        if (this._destroyed || !this._keymap || !this._capsIcon)
             return;
         this._setShown(this._capsIcon, this._keymap.get_caps_lock_state(), animate, force);
     }
 
     _syncLayout(animate = true, force = false) {
-        if (!this._inputSources || !this._layoutLabel)
+        if (this._destroyed || !this._inputSources || !this._layoutLabel)
             return;
         const inputSources = this._inputSources.inputSources || {};
         const count = Object.keys(inputSources).length;
@@ -200,6 +209,8 @@ export class PasswordIndicators {
 
     // `_wackShown` is the wanted state of each indicator.
     _setShown(indicator, shown, animate, force = false) {
+        if (this._destroyed)
+            return;
         // Keymap state-changed also fires on unrelated modifier changes.
         if (!force && indicator._wackShown === shown)
             return;
@@ -232,13 +243,22 @@ export class PasswordIndicators {
         const duration = animate ? INDICATOR_SLIDE_MS : 0;
         const textShift = anyShown ? 0 : -ENTRY_ICON_GAP;
 
-        if (duration > 0) {
-            this._textActors().forEach(a => a.ease({
-                translation_x: textShift,
-                duration,
-                mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-            }));
+        if (duration > 0 && actorIsOnStage(this._box)) {
+            this._textActors().forEach(a => {
+                if (actorIsOnStage(a)) {
+                    a.ease({
+                        translation_x: textShift,
+                        duration,
+                        mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+                    });
+                } else {
+                    a.remove_transition('translation-x');
+                    a.translation_x = textShift;
+                }
+            });
             easeWidth(this._box, fromWidth, targetWidth, duration, () => {
+                if (this._destroyed || !this._box || !this._entry)
+                    return;
                 if (anyShown) {
                     this._box.width = -1;
                     return;
@@ -262,19 +282,42 @@ export class PasswordIndicators {
 
     // The typed text and the placeholder (hint) are separate actors.
     _textActors() {
-        if (!this._entry)
+        if (this._destroyed || !this._entry)
             return [];
         return [this._entry.clutter_text, this._entry.get_hint_actor()].filter(Boolean);
     }
 
     _resetText() {
+        if (this._destroyed)
+            return;
         this._textActors().forEach(a => {
             a.remove_transition('translation-x');
             a.translation_x = 0;
         });
     }
 
+    _onAuthPromptDestroyed() {
+        if (this._destroyed)
+            return;
+        this._destroyed = true;
+        if (this._keymap)
+            this._keymap.disconnectObject(this);
+        if (this._inputSources)
+            this._inputSources.disconnectObject(this);
+        this._authPrompt = null;
+        this._entry = null;
+        this._box = null;
+        this._capsIcon = null;
+        this._layoutLabel = null;
+        this._warning = null;
+        this._keymap = null;
+        this._inputSources = null;
+    }
+
     destroy(restoreEntry = true) {
+        if (this._destroyed)
+            return;
+        this._destroyed = true;
         // Always disconnect signals regardless of _box state to prevent leaks.
         if (this._entry)
             this._entry.disconnectObject(this);
@@ -293,6 +336,7 @@ export class PasswordIndicators {
             if (this._entry && this._entry.get_primary_icon() === this._box)
                 this._entry.set_primary_icon(null);
             this._resetText();
+            this._box.remove_transition('width');
             this._box.destroy();
         }
         this._warning = null;
