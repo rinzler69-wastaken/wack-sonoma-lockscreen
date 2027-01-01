@@ -71,7 +71,9 @@ export class CupertinoPromptManager {
             reactive: false,
         });
 
-        this.restPrompt = new WackCupertinoRestPrompt(this._extension._dialog._user, this._extension);
+        this.restPrompt = new WackCupertinoRestPrompt(this._extension._dialog._user, this._extension, {
+            adaptiveForeground: true,
+        });
         this.restPrompt.connectObject('destroy', () => {
             this.restPrompt = null;
         }, this);

@@ -8,6 +8,13 @@ import {
     getHintTextStyle,
     getPromptDimVeilAlpha,
     getAcrylicChipBackground,
+    getPromptEntryTextStyle,
+    getPromptPlaceholderStyle,
+    getUserLabelStyle,
+    resolveBackdropForegroundPalette,
+    resolveChipForegroundPalette,
+    resolveWackPromptForegroundPalette,
+    resolveSolidForegroundPalette,
 } from './colorUtils.js';
 import { createKawaseBlurEffect } from './kawaseBlurEffect.js';
 import { PROMPT_BLUR_RADIUS } from './constants.js';
@@ -25,6 +32,7 @@ export class PromptStyling {
         this._blurLive = false;
         this._promptEntry = null;
         this._tornDown = false;
+        this._lastPromptPalette = null;
     }
 
     _isDialogAlive() {
@@ -171,10 +179,6 @@ export class PromptStyling {
 
         this._promptEntry = entry;
 
-        const isCupertino = this._extension._lockscreenMode === 'cupertino';
-        if (color && !isCupertino)
-            color = null;
-
         if (!color) {
             this._clearEntryFocusIdle();
             entry.disconnectObject(this);
@@ -194,6 +198,13 @@ export class PromptStyling {
             if (blur)
                 entry.remove_effect(blur);
 
+            this._restorePromptHintForeground(entry);
+            this._lastPromptPalette = null;
+            if (authPrompt?._wackIndicators?.setForegroundStyle)
+                authPrompt._wackIndicators.setForegroundStyle(null);
+            if (authPrompt?._wackPasswordEye?.setForegroundPalette)
+                authPrompt._wackPasswordEye.setForegroundPalette(null);
+
             if (entry._wackOriginalStyle !== undefined) {
                 entry.set_style(entry._wackOriginalStyle);
                 delete entry._wackOriginalStyle;
@@ -202,6 +213,7 @@ export class PromptStyling {
             }
             delete entry._wackColor;
             delete entry._wackPreserveFocus;
+            delete entry._wackAppliedStyle;
             if (this._promptEntry === entry)
                 this._promptEntry = null;
             return;
@@ -213,6 +225,7 @@ export class PromptStyling {
 
             entry.connectObject(
                 'notify::has-focus', () => this._updatePromptEntryStyle(entry),
+                'notify::hint-actor', () => this._updatePromptEntryStyle(entry),
                 'key-focus-in', () => {
                     entry._wackPreserveFocus = false;
                     this._updatePromptEntryStyle(entry);
@@ -301,6 +314,7 @@ export class PromptStyling {
             (textActor ? (keyFocus === textActor || textActor.has_key_focus()) : false);
 
         const isFocused = hasDirectFocus || (entry._wackPreserveFocus === true);
+        const isCupertino = this._extension._lockscreenMode === 'cupertino';
 
         const visualState = color.visualState ?? color;
         const veilAlpha = getPromptDimVeilAlpha(visualState);
@@ -315,9 +329,14 @@ export class PromptStyling {
         const isSolid = !this._blurLive && (vibrancyMode === 'tonal' || vibrancyMode === 'less');
 
         let shadowStyle = '';
-        let bgStyle;
+        let bgStyle = '';
 
-        if (!isSolid) {
+        if (!isCupertino) {
+            // WACK keeps its stylesheet pill; only the foreground adapts.
+            const blur = entry.get_effect('wack-prompt-acrylic-blur');
+            if (blur)
+                entry.remove_effect(blur);
+        } else if (!isSolid) {
             let blur = entry.get_effect('wack-prompt-acrylic-blur');
             if (!blur) {
                 blur = createKawaseBlurEffect({
@@ -374,19 +393,105 @@ export class PromptStyling {
             }
         }
 
-        entry.set_style(`${entry._wackOriginalStyle}${bgStyle}${shadowStyle}`);
+        const chipPalette = isCupertino
+            ? resolveChipForegroundPalette(color, {
+                isFocused,
+                vibrancyMode,
+                live: this._blurLive,
+            })
+            : resolveWackPromptForegroundPalette(color, { isFocused });
+        this._lastPromptPalette = chipPalette;
+        const textStyle = getPromptEntryTextStyle(chipPalette, isFocused);
+        const nextStyle = `${entry._wackOriginalStyle}${bgStyle}${shadowStyle}${textStyle}`;
+        if (entry._wackAppliedStyle !== nextStyle) {
+            entry._wackAppliedStyle = nextStyle;
+            entry.set_style(nextStyle);
+        }
+        this._applyPromptHintForeground(entry, chipPalette);
+
+        const authPrompt = this._getAuthPrompt();
+        if (authPrompt?._wackIndicators?.setForegroundStyle)
+            authPrompt._wackIndicators.setForegroundStyle(chipPalette);
+        if (authPrompt?._wackPasswordEye?.setForegroundPalette)
+            authPrompt._wackPasswordEye.setForegroundPalette(chipPalette);
 
         this._lastPromptColor = color;
         this.updatePromptMessageStyle(color);
     }
 
+    _getAuthPrompt() {
+        if (!this._isDialogAlive())
+            return null;
+        const dialog = this._extension._dialog;
+        return dialog
+            ? (dialog._authPrompt || (dialog._promptBox ? dialog._promptBox._authPrompt : null))
+            : null;
+    }
+
+    _applyPromptHintForeground(entry, palette) {
+        if (!entry)
+            return;
+        const hint = entry.get_hint_actor ? entry.get_hint_actor() : null;
+        if (!hint)
+            return;
+        if (entry._wackHintActor && entry._wackHintActor !== hint) {
+            const oldHint = entry._wackHintActor;
+            if (oldHint._wackHintOriginalStyle !== undefined &&
+                oldHint.get_stage && oldHint.get_stage())
+                oldHint.set_style(oldHint._wackHintOriginalStyle || null);
+            delete oldHint._wackHintOriginalStyle;
+        }
+        if (hint._wackHintOriginalStyle === undefined)
+            hint._wackHintOriginalStyle = hint.get_style() ?? null;
+        const original = hint._wackHintOriginalStyle || null;
+        const style = getPromptPlaceholderStyle(palette) || original;
+        if (hint.get_style() !== style)
+            hint.set_style(style);
+        entry._wackHintActor = hint;
+    }
+
+    _restorePromptHintForeground(entry) {
+        if (!entry || !entry._wackHintActor)
+            return;
+        const hint = entry._wackHintActor;
+        if (hint._wackHintOriginalStyle !== undefined &&
+            hint.get_stage && hint.get_stage())
+            hint.set_style(hint._wackHintOriginalStyle || null);
+        if (hint)
+            delete hint._wackHintOriginalStyle;
+        delete entry._wackHintActor;
+    }
+
+    _setAdaptiveActorStyle(actor, key, style) {
+        if (!actor)
+            return;
+        if (style == null) {
+            this._restoreAdaptiveActorStyle(actor, key);
+            return;
+        }
+        if (!actor._wackAdaptiveStyles)
+            actor._wackAdaptiveStyles = new Map();
+        if (!actor._wackAdaptiveStyles.has(key))
+            actor._wackAdaptiveStyles.set(key, actor.get_style() ?? null);
+        if (actor.get_style() !== style)
+            actor.set_style(style);
+    }
+
+    _restoreAdaptiveActorStyle(actor, key) {
+        if (!actor || !actor._wackAdaptiveStyles?.has(key))
+            return;
+        const original = actor._wackAdaptiveStyles.get(key);
+        actor._wackAdaptiveStyles.delete(key);
+        if (actor._wackAdaptiveStyles.size === 0)
+            delete actor._wackAdaptiveStyles;
+        if (actor.get_style() !== original)
+            actor.set_style(original);
+    }
+
     updatePromptMessageStyle(color = null, alpha = null) {
         if (!this._isDialogAlive())
             return;
-        const dialog = this._extension._dialog;
-        const authPrompt = dialog
-            ? (dialog._authPrompt || (dialog._promptBox ? dialog._promptBox._authPrompt : null))
-            : null;
+        const authPrompt = this._getAuthPrompt();
         if (!authPrompt)
             return;
 
@@ -395,9 +500,6 @@ export class PromptStyling {
             this._extension._selectedPromptMode === 'cupertino' ||
             authPrompt.has_style_class_name('wack-cupertino-prompt') ||
             (promptActor ? promptActor.has_style_class_name('wack-cupertino-prompt') : false);
-
-        if (!isCupertino)
-            return;
 
         if (color)
             this._lastPromptColor = color;
@@ -415,17 +517,40 @@ export class PromptStyling {
             ?? this._extension._lastClockAlpha
             ?? null;
 
-        if (effectiveColor || effectiveAlpha != null) {
-            const msgStyle = getHintTextStyle(effectiveColor, effectiveAlpha);
-            if (authPrompt._message) {
-                const isWarning = authPrompt._message.has_style_class_name('login-dialog-message-warning');
-                authPrompt._message.set_style(isWarning
-                    ? getAlertTextStyle(effectiveColor)
-                    : msgStyle);
+        if (!effectiveColor && effectiveAlpha == null)
+            return;
+
+        const backdropPalette = effectiveColor
+            ? resolveBackdropForegroundPalette(effectiveColor)
+            : null;
+        const useAdaptive = isCupertino || Boolean(backdropPalette?.useDarkForeground);
+        const msgStyle = getHintTextStyle(effectiveColor, effectiveAlpha, backdropPalette);
+        const alertStyle = getAlertTextStyle(effectiveColor, backdropPalette);
+
+        if (authPrompt._message) {
+            const isWarning = authPrompt._message.has_style_class_name('login-dialog-message-warning');
+            this._setAdaptiveActorStyle(
+                authPrompt._message,
+                'wack-prompt-message',
+                useAdaptive ? (isWarning ? alertStyle : msgStyle) : null
+            );
+            if (isCupertino)
                 authPrompt._message.add_style_class_name('wack-cupertino-message');
-            }
-            if (authPrompt._capsLockWarningLabel)
-                authPrompt._capsLockWarningLabel.set_style(msgStyle);
+        }
+        if (authPrompt._capsLockWarningLabel) {
+            this._setAdaptiveActorStyle(
+                authPrompt._capsLockWarningLabel,
+                'wack-caps-warning',
+                useAdaptive ? msgStyle : null
+            );
+        }
+
+        const userLabel = authPrompt._userWell?.get_child?.()?._label;
+        if (userLabel) {
+            const labelStyle = backdropPalette?.useDarkForeground
+                ? getUserLabelStyle(effectiveColor, backdropPalette)
+                : null;
+            this._setAdaptiveActorStyle(userLabel, 'wack-user-label', labelStyle);
         }
     }
 
@@ -644,12 +769,20 @@ export class PromptStyling {
             curB = Math.min(255, Math.max(0, Math.round(curB * invA + 255 * hoverAlpha)));
         }
 
+        const buttonPalette = resolveSolidForegroundPalette({ r: curR, g: curG, b: curB });
+        const useDarkGlyph = buttonPalette.useDarkForeground;
         let overlayStyle = '';
-        if (isHovered) {
+        if (useDarkGlyph) {
+            const glyph = buttonPalette.primary;
+            overlayStyle += ` color: rgba(${glyph.r}, ${glyph.g}, ${glyph.b}, 0.94) !important;`;
+        } else if (isHovered) {
             overlayStyle += ` color: #ffffff !important;`;
         }
         if (isFocused) {
-            overlayStyle += ` border: 1px solid rgba(255, 255, 255, 0.8) !important;`;
+            const focusBorder = useDarkGlyph
+                ? `rgba(${buttonPalette.primary.r}, ${buttonPalette.primary.g}, ${buttonPalette.primary.b}, 0.75)`
+                : 'rgba(255, 255, 255, 0.8)';
+            overlayStyle += ` border: 1px solid ${focusBorder} !important;`;
         }
 
         let shadowStyle = '';
@@ -699,11 +832,14 @@ export class PromptStyling {
             this.applyCancelButtonBackground(cancelButton, null);
 
         if (authPrompt && authPrompt._message) {
-            authPrompt._message.set_style(null);
+            this._restoreAdaptiveActorStyle(authPrompt._message, 'wack-prompt-message');
             authPrompt._message.remove_style_class_name('wack-cupertino-message');
         }
         if (authPrompt && authPrompt._capsLockWarningLabel)
-            authPrompt._capsLockWarningLabel.set_style(null);
+            this._restoreAdaptiveActorStyle(authPrompt._capsLockWarningLabel, 'wack-caps-warning');
+        const userLabel = authPrompt?._userWell?.get_child?.()?._label;
+        if (userLabel)
+            this._restoreAdaptiveActorStyle(userLabel, 'wack-user-label');
     }
 
     clearBottomButtonsBackground() {
@@ -818,11 +954,14 @@ export class PromptStyling {
         const blur = entry.get_effect('wack-prompt-acrylic-blur');
         if (blur)
             blur.live = boolVal;
+        if (entry._wackColor)
+            this._updatePromptEntryStyle(entry);
     }
 
     teardown() {
         this._clearEntryFocusIdle();
         this.stopCursorBlink();
+        this._lastPromptPalette = null;
         if (this._extension._dialogUnavailable || !this._extension._dialog) {
             this._promptEntry = null;
             this._tornDown = true;

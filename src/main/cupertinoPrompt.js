@@ -5,11 +5,16 @@ import Pango from 'gi://Pango';
 import St from 'gi://St';
 import * as UserWidget from 'resource:///org/gnome/shell/ui/userWidget.js';
 import { VERTICAL_BOX } from './mainUtils.js';
-import { getPromptBlendOverlay, getUserLabelStyle, getHintTextStyle } from './colorUtils.js';
+import {
+    getPromptBlendOverlay,
+    getUserLabelStyle,
+    getHintTextStyle,
+    resolveBackdropForegroundPalette,
+} from './colorUtils.js';
 
 export const WackCupertinoRestPrompt = GObject.registerClass(
     class WackCupertinoRestPrompt extends St.BoxLayout {
-        _init(user, extension) {
+        _init(user, extension, options = {}) {
             super._init({
                 style_class: 'login-dialog-prompt-layout',
                 ...VERTICAL_BOX,
@@ -19,6 +24,8 @@ export const WackCupertinoRestPrompt = GObject.registerClass(
             });
 
             this._extension = extension;
+            this._adaptiveForeground = Boolean(options?.adaptiveForeground);
+            this._lastBackdropPalette = null;
             this._avatarButton = null;
             this._currentText = '';
             this._currentCount = 0;
@@ -167,22 +174,32 @@ export const WackCupertinoRestPrompt = GObject.registerClass(
             if (this._lastVisualState || this._lastClockAlpha != null) {
                 const styleArg = this._lastVisualState !== null && this._lastVisualState !== undefined
                     ? this._lastVisualState : this._lastClockAlpha;
-                label.set_style(getUserLabelStyle(styleArg));
+                label.set_style(getUserLabelStyle(
+                    styleArg,
+                    this._adaptiveForeground ? this._lastBackdropPalette : null
+                ));
             }
         }
 
         _applyHintLabelStyle() {
             if (this._disposed || !this._hintLabel) return;
             if (this._lastVisualState || this._lastClockAlpha != null) {
-                this._hintLabel.set_style(getHintTextStyle(this._lastVisualState, this._lastClockAlpha));
+                this._hintLabel.set_style(getHintTextStyle(
+                    this._lastVisualState,
+                    this._lastClockAlpha,
+                    this._adaptiveForeground ? this._lastBackdropPalette : null
+                ));
             }
         }
 
         updateVisuals(promptColor, alpha = null) {
             if (this._disposed)
                 return;
-            if (promptColor)
+            if (promptColor) {
                 this._lastVisualState = promptColor;
+                if (this._adaptiveForeground)
+                    this._lastBackdropPalette = resolveBackdropForegroundPalette(promptColor);
+            }
             if (alpha != null)
                 this._lastClockAlpha = alpha;
 

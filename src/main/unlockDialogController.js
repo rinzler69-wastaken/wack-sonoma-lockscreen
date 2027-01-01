@@ -392,6 +392,9 @@ export class UnlockDialogController {
             () => this._extension._lockscreenMode === 'cupertino');
         this.syncPasswordIndicators(authPrompt);
         syncPasswordEye(authPrompt, this._extension._lockscreenMode === 'cupertino');
+        const palette = this._extension._promptStyling?._lastPromptPalette;
+        if (palette && authPrompt._wackPasswordEye?.setForegroundPalette)
+            authPrompt._wackPasswordEye.setForegroundPalette(palette);
 
         if (this._extension._lockscreenMode === 'cupertino') {
             if (authPrompt._message) {
@@ -421,6 +424,9 @@ export class UnlockDialogController {
             authPrompt._wackIndicators = new PasswordIndicators(authPrompt, {
                 compactShift: Boolean(authPrompt._entryArea),
             });
+            const palette = this._extension._promptStyling?._lastPromptPalette;
+            if (palette)
+                authPrompt._wackIndicators.setForegroundStyle(palette);
         } else if (!enabled && authPrompt._wackIndicators) {
             authPrompt._wackIndicators.destroy();
             delete authPrompt._wackIndicators;

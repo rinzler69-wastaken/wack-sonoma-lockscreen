@@ -3,6 +3,7 @@ import St from 'gi://St';
 import Gettext from 'gettext';
 import { getInputSourceManager } from 'resource:///org/gnome/shell/ui/status/keyboard.js';
 import { getClutterBackend } from './mainUtils.js';
+import { getPromptIndicatorStyle } from './colorUtils.js';
 
 // Indicator slot grows/shrinks so the placeholder slides instead of jumping.
 const INDICATOR_SLIDE_MS = 180;
@@ -116,6 +117,8 @@ export class PasswordIndicators {
         this._entry = authPrompt._passwordEntry;
         this._destroyed = false;
         this._compactShift = Boolean(options.compactShift && authPrompt._entryArea);
+        this._lastCapsStyle = null;
+        this._lastLayoutStyle = null;
         if (!this._entry)
             return;
 
@@ -184,6 +187,25 @@ export class PasswordIndicators {
         }
 
         this._sync(false, true);
+    }
+
+    setForegroundStyle(foregroundPalette) {
+        if (this._destroyed)
+            return;
+        const capsStyle = foregroundPalette?.useDarkForeground
+            ? (getPromptIndicatorStyle(foregroundPalette, 'icon') || null)
+            : null;
+        const layoutStyle = foregroundPalette?.useDarkForeground
+            ? (getPromptIndicatorStyle(foregroundPalette, 'badge') || null)
+            : null;
+        if (capsStyle === this._lastCapsStyle && layoutStyle === this._lastLayoutStyle)
+            return;
+        this._lastCapsStyle = capsStyle;
+        this._lastLayoutStyle = layoutStyle;
+        if (this._capsIcon)
+            this._capsIcon.set_style(capsStyle);
+        if (this._layoutLabel)
+            this._layoutLabel.set_style(layoutStyle);
     }
 
     _sync(animate = true, force = false) {
@@ -322,6 +344,8 @@ export class PasswordIndicators {
         this._warning = null;
         this._keymap = null;
         this._inputSources = null;
+        this._lastCapsStyle = null;
+        this._lastLayoutStyle = null;
     }
 
     destroy(restoreEntry = true) {
@@ -373,6 +397,7 @@ export class PasswordEyeControl {
         this._eyeButton = null;
         this._active = false;
         this._destroyed = false;
+        this._lastForegroundStyle = null;
         this._originalPeekIcon = this._passwordEntry ? this._passwordEntry.show_peek_icon : true;
         this._origUpdateEntry = null;
         this._wrappedUpdateEntry = null;
@@ -404,6 +429,7 @@ export class PasswordEyeControl {
 
         const eye = new St.Button({
             style_class: 'wack-cupertino-eye',
+            style: this._lastForegroundStyle || null,
             accessible_name: _gs('Show password'),
             button_mask: St.ButtonMask.PRIMARY | St.ButtonMask.SECONDARY,
             reactive: true,
@@ -421,6 +447,19 @@ export class PasswordEyeControl {
         this._defaultButtonWell.add_child(eye);
         this._eyeButton = eye;
         return eye;
+    }
+
+    setForegroundPalette(foregroundPalette) {
+        if (this._destroyed)
+            return;
+        const style = foregroundPalette?.useDarkForeground
+            ? (getPromptIndicatorStyle(foregroundPalette, 'eye') || null)
+            : null;
+        if (style === this._lastForegroundStyle)
+            return;
+        this._lastForegroundStyle = style;
+        if (this._eyeButton)
+            this._eyeButton.set_style(style);
     }
 
     _togglePasswordVisibility() {
@@ -568,6 +607,7 @@ export class PasswordEyeControl {
         }
 
         this._destroyed = true;
+        this._lastForegroundStyle = null;
         this._origUpdateEntry = null;
         this._wrappedUpdateEntry = null;
         this._passwordEntry = null;

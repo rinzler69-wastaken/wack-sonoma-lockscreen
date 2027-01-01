@@ -9,7 +9,11 @@ import Gettext from 'gettext';
 import { HINT_TIMEOUT, CROSSFADE_TIME, getPrettyDate } from './constants.js';
 import { getClockWeight } from './clockWeights.js';
 import { VERTICAL_BOX, getClutterBackend } from './mainUtils.js';
-import { resolveClockForegroundPalette, getHintTextStyle } from './colorUtils.js';
+import {
+    resolveClockForegroundPalette,
+    resolveBackdropForegroundPalette,
+    getHintTextStyle,
+} from './colorUtils.js';
 import { createKawaseBlurEffect } from './kawaseBlurEffect.js';
 
 const shellGettext = Gettext.domain('gnome-shell').gettext.bind(Gettext.domain('gnome-shell'));
@@ -191,8 +195,10 @@ export const WackClock = GObject.registerClass(
             this._promptColor = promptColor;
             this._clockSample = clockSample;
             this._applyTextStyle();
-            if (this._hint)
-                this._hint.set_style(getHintTextStyle(promptColor, alpha));
+            if (this._hint) {
+                const palette = promptColor ? resolveBackdropForegroundPalette(promptColor) : null;
+                this._hint.set_style(getHintTextStyle(promptColor, alpha, palette));
+            }
         }
 
         _getClockSample() {

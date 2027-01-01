@@ -3,6 +3,7 @@ import Pango from 'gi://Pango';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { _setActorVisible, VERTICAL_BOX } from './mainUtils.js';
+import { getUserLabelStyle, resolveBackdropForegroundPalette } from './colorUtils.js';
 
 export class LockscreenMessageManager {
     constructor(extension) {
@@ -13,6 +14,20 @@ export class LockscreenMessageManager {
         this.hasOverflow = false;
         this.height = 0;
         this.width = 0;
+        this._foregroundStyle = null;
+    }
+
+    updateForeground(promptColor, alpha = null) {
+        if (!this.label)
+            return;
+        const palette = promptColor ? resolveBackdropForegroundPalette(promptColor) : null;
+        const style = palette?.useDarkForeground
+            ? getUserLabelStyle(promptColor, palette)
+            : null;
+        if (style === this._foregroundStyle)
+            return;
+        this._foregroundStyle = style;
+        this.label.set_style(style);
     }
 
     setup(mainBox) {
@@ -75,6 +90,7 @@ export class LockscreenMessageManager {
         this.width = 0;
         this.height = 0;
         this.hasOverflow = false;
+        this._foregroundStyle = null;
     }
 
     teardown(mainBox) {

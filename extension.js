@@ -801,6 +801,9 @@ export default class WackLockscreenClockExtension extends Extension {
             activeRestPrompt.updateAvatarVibrancy(promptColor.avatarColor);
         }
 
+        if (this._messageManager?.updateForeground)
+            this._messageManager.updateForeground(promptColor, alpha);
+
         if (a11yButton && promptColor)
             this._applyA11yButtonBackground(a11yButton, promptColor);
         if (sessionButton && promptColor)
@@ -825,10 +828,10 @@ export default class WackLockscreenClockExtension extends Extension {
         if (promptColor) {
             const entry = this._findPromptEntry(currentAuthPrompt);
             if (entry)
-                this._applyPromptEntryBackground(entry, isCupertino ? promptColor : null);
+                this._applyPromptEntryBackground(entry, promptColor);
             if (currentAuthPrompt?.cancelButton)
                 this._applyCancelButtonBackground(currentAuthPrompt.cancelButton, isCupertino ? promptColor : null);
-            if (this._promptStyling && isCupertino)
+            if (this._promptStyling)
                 this._promptStyling.updatePromptMessageStyle(promptColor, alpha);
         }
     }
@@ -893,21 +896,21 @@ export default class WackLockscreenClockExtension extends Extension {
             }
             this._cupertinoToPrompt = true;
             this._setupCupertinoAvatarOverride();
-            if (this._lastPromptColor) {
-                if (this._notifManager) {
-                    this._notifManager.setVibrancyInverse(this._lastPromptColor);
-                }
-                const currentAuthPrompt = this._dialog?._authPrompt ?? this._dialog?._promptBox?._authPrompt;
-                const entry = this._findPromptEntry(currentAuthPrompt);
-                if (entry && entry._wackColor !== this._lastPromptColor)
-                    this._applyPromptEntryBackground(entry, this._lastPromptColor);
-                if (currentAuthPrompt?.cancelButton && currentAuthPrompt.cancelButton._wackColor !== this._lastPromptColor)
-                    this._applyCancelButtonBackground(currentAuthPrompt.cancelButton, this._lastPromptColor);
-                if (this._promptStyling)
-                    this._promptStyling.updatePromptMessageStyle(this._lastPromptColor, this._lastClockAlpha);
-            } else {
-                this._updateClockAlphaAndPromptColor();
+        }
+        if (this._lastPromptColor) {
+            if (isCupertino && this._notifManager) {
+                this._notifManager.setVibrancyInverse(this._lastPromptColor);
             }
+            const currentAuthPrompt = this._dialog?._authPrompt ?? this._dialog?._promptBox?._authPrompt;
+            const entry = this._findPromptEntry(currentAuthPrompt);
+            if (entry && entry._wackColor !== this._lastPromptColor)
+                this._applyPromptEntryBackground(entry, this._lastPromptColor);
+            if (isCupertino && currentAuthPrompt?.cancelButton && currentAuthPrompt.cancelButton._wackColor !== this._lastPromptColor)
+                this._applyCancelButtonBackground(currentAuthPrompt.cancelButton, this._lastPromptColor);
+            if (this._promptStyling)
+                this._promptStyling.updatePromptMessageStyle(this._lastPromptColor, this._lastClockAlpha);
+        } else if (isCupertino) {
+            this._updateClockAlphaAndPromptColor();
         }
         this._startCursorBlink();
     }
