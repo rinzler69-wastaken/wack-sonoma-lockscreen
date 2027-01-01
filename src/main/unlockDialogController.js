@@ -418,7 +418,9 @@ export class UnlockDialogController {
             ? this._extension._settings.get_boolean('password-indicators')
             : false;
         if (enabled && !authPrompt._wackIndicators) {
-            authPrompt._wackIndicators = new PasswordIndicators(authPrompt);
+            authPrompt._wackIndicators = new PasswordIndicators(authPrompt, {
+                compactShift: Boolean(authPrompt._entryArea),
+            });
         } else if (!enabled && authPrompt._wackIndicators) {
             authPrompt._wackIndicators.destroy();
             delete authPrompt._wackIndicators;

@@ -131,9 +131,16 @@ export default class WackLockscreenClockExtension extends Extension {
         this._themeManager.applyUserTheme();
 
         this._dialog = dialog;
+        this._stageCaptureId = 0;
+        this._consumedRestKeys = new Set();
         // GNOME 46 and 51 can remove the dialog before disable() runs, so teardown must not touch its actors.
         this._dialogUnavailable = false;
         dialog.connectObject('destroy', () => {
+            if (this._stageCaptureId) {
+                global.stage.disconnect(this._stageCaptureId);
+                this._stageCaptureId = 0;
+            }
+            this._consumedRestKeys.clear();
             this._dialogUnavailable = true;
             this._wallpaperUpdateSeq = (this._wallpaperUpdateSeq ?? 0) + 1;
             this._stopSlideClock();
@@ -258,45 +265,20 @@ export default class WackLockscreenClockExtension extends Extension {
         // Input handling
         dialog.connectObject('key-press-event', (actor, event) => {
             const keysym = event.get_key_symbol();
-
-            if (keysym === Clutter.KEY_Escape && !this._promptActive) {
-                if (this._escToSleep) {
-                    if (this._lockscreenMode === 'cupertino' && this._cupertinoAlwaysShowUser) {
-                        if (this._cupertinoShowNotifsOverride) {
-                            this._cupertinoShowNotifsOverride = false;
-                            this._updateCupertinoRestState(true);
-                            return Clutter.EVENT_STOP;
-                        }
-                    }
-                    if (Main.screenShield._loginManager) {
-                        if (this._isSleepInhibited()) {
-                            this._showInhibitHint(this.gettext('Sleep prevented by an active process'));
-                        } else {
-                            if (Main.screenShield._loginManager.suspend)
-                                Main.screenShield._loginManager.suspend();
-                            else
-                                SystemActions.getDefault().activateSuspend();
-                        }
-                        return Clutter.EVENT_STOP;
-                    }
-                }
-            }
-
-            if (this._lockscreenMode === 'cupertino' && this._cupertinoAlwaysShowUser && !this._promptActive) {
-                const state = event.get_state();
-                const shiftPressed = (state & Clutter.ModifierType.SHIFT_MASK) !== 0;
-
-                if (shiftPressed && (keysym === Clutter.KEY_N || keysym === Clutter.KEY_n)) {
-                    if (this._notifManager.getNativeNotifCount() > 0 || this._cupertinoShowNotifsOverride) {
-                        this._cupertinoPromptManager.hintIsToggle = false;
-                        this._cupertinoShowNotifsOverride = !this._cupertinoShowNotifsOverride;
-                        this._updateCupertinoRestState(true);
-                    }
-                    return Clutter.EVENT_STOP;
-                }
-            }
+            if (!this._promptActive && this._handleRestKeyAction(keysym, event.get_state(), false))
+                return Clutter.EVENT_STOP;
             return Clutter.EVENT_PROPAGATE;
         }, this);
+
+        // GNOME 51 dispatches key presses through a Clutter.KeyController on
+        // the dialog before its key-press-event signal fires. Catch rest-state
+        // shortcuts in the capture phase so Shift+N/Space never leak into the
+        // password entry and Escape-to-sleep runs before GNOME opens the
+        // prompt. Older shells keep using the bubble handler above.
+        if (dialog._keyController) {
+            this._stageCaptureId = global.stage.connect('captured-event',
+                (_actor, event) => this._onStageCapturedEvent(event));
+        }
 
         this._applyPromptModeLayout();
 
@@ -325,6 +307,106 @@ export default class WackLockscreenClockExtension extends Extension {
                 return GLib.SOURCE_REMOVE;
             });
         }, this);
+    }
+
+    _isRestState() {
+        const dialog = this._dialog;
+        if (!dialog || this._dialogUnavailable)
+            return false;
+        if (this._promptActive)
+            return false;
+
+        const promptBox = dialog._promptBox;
+        if (promptBox && promptBox.visible)
+            return false;
+        if (dialog._activePage && promptBox && dialog._activePage === promptBox)
+            return false;
+
+        return true;
+    }
+
+    _eventTargetsDialog(event) {
+        const dialog = this._dialog;
+        const source = event.get_source();
+        if (!dialog || !source)
+            return false;
+
+        let actor = source;
+        while (actor) {
+            if (actor === dialog)
+                return true;
+            actor = actor.get_parent ? actor.get_parent() : null;
+        }
+        return false;
+    }
+
+    _handleRestKeyAction(keysym, state, consumeSpace = false) {
+        if (keysym === Clutter.KEY_Escape && this._escToSleep) {
+            if (this._lockscreenMode === 'cupertino' && this._cupertinoAlwaysShowUser) {
+                if (this._cupertinoShowNotifsOverride) {
+                    this._cupertinoShowNotifsOverride = false;
+                    this._updateCupertinoRestState(true);
+                    return true;
+                }
+            }
+            if (Main.screenShield._loginManager) {
+                if (this._isSleepInhibited()) {
+                    this._showInhibitHint(this.gettext('Sleep prevented by an active process'));
+                } else {
+                    if (Main.screenShield._loginManager.suspend)
+                        Main.screenShield._loginManager.suspend();
+                    else
+                        SystemActions.getDefault().activateSuspend();
+                }
+                return true;
+            }
+        }
+
+        if (this._lockscreenMode === 'cupertino' && this._cupertinoAlwaysShowUser) {
+            const shiftPressed = (state & Clutter.ModifierType.SHIFT_MASK) !== 0;
+            if (shiftPressed && (keysym === Clutter.KEY_N || keysym === Clutter.KEY_n)) {
+                if (this._notifManager.getNativeNotifCount() > 0 || this._cupertinoShowNotifsOverride) {
+                    this._cupertinoPromptManager.hintIsToggle = false;
+                    this._cupertinoShowNotifsOverride = !this._cupertinoShowNotifsOverride;
+                    this._updateCupertinoRestState(true);
+                }
+                return true;
+            }
+        }
+
+        if (consumeSpace && (keysym === Clutter.KEY_space || keysym === Clutter.KEY_KP_Space))
+            return true;
+
+        return false;
+    }
+
+    _onStageCapturedEvent(event) {
+        if (!this._isActive || this._dialogUnavailable || !this._dialog)
+            return Clutter.EVENT_PROPAGATE;
+
+        const eventType = event.type();
+        if (eventType !== Clutter.EventType.KEY_PRESS &&
+            eventType !== Clutter.EventType.KEY_RELEASE)
+            return Clutter.EVENT_PROPAGATE;
+
+        if (!this._eventTargetsDialog(event))
+            return Clutter.EVENT_PROPAGATE;
+
+        const keysym = event.get_key_symbol();
+        if (eventType === Clutter.EventType.KEY_RELEASE) {
+            if (this._consumedRestKeys.delete(keysym))
+                return Clutter.EVENT_STOP;
+            return Clutter.EVENT_PROPAGATE;
+        }
+
+        if (!this._isRestState())
+            return Clutter.EVENT_PROPAGATE;
+
+        if (!this._handleRestKeyAction(keysym, event.get_state(), true))
+            return Clutter.EVENT_PROPAGATE;
+
+        this._consumedRestKeys.add(keysym);
+        return Clutter.EVENT_STOP;
     }
 
     _loadSettings() {
@@ -969,6 +1051,13 @@ export default class WackLockscreenClockExtension extends Extension {
 
         this._isActive = false;
         this._wallpaperUpdateSeq = (this._wallpaperUpdateSeq ?? 0) + 1;
+
+        if (this._stageCaptureId) {
+            global.stage.disconnect(this._stageCaptureId);
+            this._stageCaptureId = 0;
+        }
+        if (this._consumedRestKeys)
+            this._consumedRestKeys.clear();
 
         // <GDM_EXCLUDE>
         if (this._gdmManager) {

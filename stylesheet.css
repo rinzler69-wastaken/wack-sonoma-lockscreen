@@ -136,6 +136,14 @@
     padding-left: 4px;
 }
 
+/* GNOME 51 lockscreen: keep the indicator compact so the placeholder does not
+   jump far when Caps Lock / layout badges appear. Scoped to .unlock-dialog so
+   GDM keeps its existing styling. */
+.unlock-dialog .wack-password-indicators.wack-compact-indicators {
+    spacing: 2px;
+    padding-left: 0;
+}
+
 .wack-caps-lock-icon {
     icon-size: 14px;
     color: rgba(255, 255, 255, 0.85);

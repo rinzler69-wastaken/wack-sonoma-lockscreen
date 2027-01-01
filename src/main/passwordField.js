@@ -111,10 +111,11 @@ function actorIsOnStage(actor) {
 }
 
 export class PasswordIndicators {
-    constructor(authPrompt) {
+    constructor(authPrompt, options = {}) {
         this._authPrompt = authPrompt;
         this._entry = authPrompt._passwordEntry;
         this._destroyed = false;
+        this._compactShift = Boolean(options.compactShift && authPrompt._entryArea);
         if (!this._entry)
             return;
 
@@ -122,7 +123,9 @@ export class PasswordIndicators {
         // shown, so the text and placeholder sit flush left otherwise. Clipped
         // so its width can ease from 0 and the text slides instead of jumping.
         this._box = new St.BoxLayout({
-            style_class: 'wack-password-indicators',
+            style_class: this._compactShift
+                ? 'wack-password-indicators wack-compact-indicators'
+                : 'wack-password-indicators',
             y_align: Clutter.ActorAlign.CENTER,
             clip_to_allocation: true,
         });
@@ -241,7 +244,12 @@ export class PasswordIndicators {
         }
 
         const duration = animate ? INDICATOR_SLIDE_MS : 0;
-        const textShift = anyShown ? 0 : -ENTRY_ICON_GAP;
+        // On GNOME 51 the shown-state text keeps the same negative gap as the
+        // opening compensation, so it only moves by the indicator's own width
+        // instead of also jumping by StEntry's fixed spacing.
+        const textShift = anyShown
+            ? (this._compactShift ? -ENTRY_ICON_GAP : 0)
+            : -ENTRY_ICON_GAP;
 
         if (duration > 0 && actorIsOnStage(this._box)) {
             this._textActors().forEach(a => {
@@ -272,6 +280,8 @@ export class PasswordIndicators {
             this._resetText();
             if (anyShown) {
                 this._box.width = targetWidth > 0 ? -1 : 0;
+                if (this._compactShift)
+                    this._textActors().forEach(a => (a.translation_x = -ENTRY_ICON_GAP));
             } else {
                 this._box.width = 0;
                 this._entry.set_primary_icon(null);
