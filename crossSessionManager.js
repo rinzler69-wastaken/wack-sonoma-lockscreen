@@ -83,8 +83,10 @@ export class CrossSessionManager {
         this._settings = extensionSettings;
         this._clockAlpha = null;
         this._promptColor = null;
+        this._clockSample = null;
         this._inactiveClockAlpha = null;
         this._inactivePromptColor = null;
+        this._inactiveClockSample = null;
         this._wallpaperFileMonitor = null;
         this._wallpaperFileMonitorId = 0;
         this._lastMonitoredUri = null;
@@ -94,7 +96,7 @@ export class CrossSessionManager {
         this._dirty = false;
     }
 
-    setClockAlphaAndPromptColor(alpha, promptColor, inactiveClockAlpha = null, inactivePromptColor = null) {
+    setClockAlphaAndPromptColor(alpha, promptColor, inactiveClockAlpha = null, inactivePromptColor = null, clockSample = null, inactiveClockSample = null) {
         const isColorMatch = (c1, c2) => {
             if (!c1 && !c2) return true;
             if (!c1 || !c2) return false;
@@ -165,12 +167,21 @@ export class CrossSessionManager {
         const SHARED_DIR = '/var/tmp/wack/shared';
         const metaFile = Gio.File.new_for_path(`${SHARED_DIR}/wack-shared-wallpaper-${userName}.json`);
 
-        if (this._clockAlpha === alpha && isColorMatch(this._promptColor, promptColor) && metaFile.query_exists(null))
+        const isSampleMatch = (a, b) => {
+            if (!a && !b) return true;
+            if (!a || !b) return false;
+            return a.r === b.r && a.g === b.g && a.b === b.b;
+        };
+
+        if (this._clockAlpha === alpha && isColorMatch(this._promptColor, promptColor) &&
+            isSampleMatch(this._clockSample, clockSample) && metaFile.query_exists(null))
             return;
         this._clockAlpha = alpha;
         this._promptColor = promptColor;
+        this._clockSample = clockSample;
         this._inactiveClockAlpha = inactiveClockAlpha;
         this._inactivePromptColor = inactivePromptColor;
+        this._inactiveClockSample = inactiveClockSample;
         this._triggerSave();
     }
 
@@ -582,38 +593,48 @@ export class CrossSessionManager {
         if (activeColorScheme === 1) {
             darkVariant.clockAlpha = this._clockAlpha ?? 0.6;
             darkVariant.promptColor = this._promptColor;
+            darkVariant.clockSample = this._clockSample ?? null;
             if (lightVariant && lightVariant.source_uri === darkVariant.source_uri) {
                 lightVariant.clockAlpha = darkVariant.clockAlpha;
                 lightVariant.promptColor = darkVariant.promptColor;
+                lightVariant.clockSample = darkVariant.clockSample;
             } else if (existingLight && existingLight.promptColor && _isPromptColorLive(existingLight.promptColor) &&
                        existingLight.source_uri === lightVariant?.source_uri && existingLight.source_mtime === lightVariant?.source_mtime) {
                 lightVariant.clockAlpha = existingLight.clockAlpha ?? 0.6;
                 lightVariant.promptColor = existingLight.promptColor;
+                lightVariant.clockSample = existingLight.clockSample ?? null;
             } else if (lightVariant && this._inactivePromptColor && _isPromptColorLive(this._inactivePromptColor)) {
                 // Pre-warmed by extension.js for the inactive URI — use it directly.
                 lightVariant.clockAlpha = this._inactiveClockAlpha ?? null;
                 lightVariant.promptColor = this._inactivePromptColor;
+                lightVariant.clockSample = this._inactiveClockSample ?? null;
             } else if (lightVariant) {
                 lightVariant.clockAlpha = null;
                 lightVariant.promptColor = null;
+                lightVariant.clockSample = null;
             }
         } else {
             lightVariant.clockAlpha = this._clockAlpha ?? 0.6;
             lightVariant.promptColor = this._promptColor;
+            lightVariant.clockSample = this._clockSample ?? null;
             if (darkVariant && darkVariant.source_uri === lightVariant.source_uri) {
                 darkVariant.clockAlpha = lightVariant.clockAlpha;
                 darkVariant.promptColor = lightVariant.promptColor;
+                darkVariant.clockSample = lightVariant.clockSample;
             } else if (existingDark && existingDark.promptColor && _isPromptColorLive(existingDark.promptColor) &&
                        existingDark.source_uri === darkVariant?.source_uri && existingDark.source_mtime === darkVariant?.source_mtime) {
                 darkVariant.clockAlpha = existingDark.clockAlpha ?? 0.6;
                 darkVariant.promptColor = existingDark.promptColor;
+                darkVariant.clockSample = existingDark.clockSample ?? null;
             } else if (darkVariant && this._inactivePromptColor && _isPromptColorLive(this._inactivePromptColor)) {
                 // Pre-warmed by extension.js for the inactive URI — use it directly.
                 darkVariant.clockAlpha = this._inactiveClockAlpha ?? null;
                 darkVariant.promptColor = this._inactivePromptColor;
+                darkVariant.clockSample = this._inactiveClockSample ?? null;
             } else if (darkVariant) {
                 darkVariant.clockAlpha = null;
                 darkVariant.promptColor = null;
+                darkVariant.clockSample = null;
             }
         }
 
@@ -653,6 +674,7 @@ export class CrossSessionManager {
             userLocale: GLib.getenv('LC_TIME') || GLib.getenv('LANG') || Intl.DateTimeFormat().resolvedOptions().locale || null,
             clockAlpha: this._clockAlpha ?? 0.6,
             promptColor: this._promptColor,
+            clockSample: this._clockSample ?? null,
             promptVibrancy: true,
             promptVibrancyMode: this._settings ? (this._settings.get_string('prompt-vibrancy') || 'tonal') : 'tonal',
             cursorBlink: this._settings ? this._settings.get_boolean('cursor-blink') : true,

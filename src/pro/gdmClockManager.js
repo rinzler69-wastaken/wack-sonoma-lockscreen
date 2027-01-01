@@ -7,7 +7,7 @@ import {
     centerClockLabel,
 } from '../main/constants.js';
 import { GDM_DATETIME_TOP_FRACTION } from './gdmUtils.js';
-import { getClockTintColor } from '../main/colorUtils.js';
+import { resolveClockForegroundPalette } from '../main/colorUtils.js';
 
 export class GdmClockManager {
     constructor(gdmManager) {
@@ -22,6 +22,7 @@ export class GdmClockManager {
         this.dateMenuOpenStateId = 0;
         this._alphaTransitionActive = false;
         this._targetTint = null;
+        this._clockSample = null;
     }
 
     setup(dialog, dialogParent) {
@@ -37,8 +38,10 @@ export class GdmClockManager {
             this.clock.setClockFormat(metadata.clockFormat);
         if (metadata?.clockTint !== undefined)
             this.clock.setTint(metadata.clockTint);
+        if (metadata?.clockSample)
+            this._clockSample = metadata.clockSample;
         if (metadata?.clockAlpha !== undefined && metadata?.clockAlpha !== null)
-            this.clock.setWallpaperAlpha(metadata.clockAlpha, metadata?.promptColor ?? null);
+            this.clock.setWallpaperAlpha(metadata.clockAlpha, metadata?.promptColor ?? null, metadata?.clockSample ?? null);
 
         const dateLabel = this.clock._dateOutput;
         const timeLabel = this.clock._time;
@@ -392,9 +395,16 @@ export class GdmClockManager {
             this.clock._dateBlurEffect.invalidate();
     }
 
-    setWallpaperAlpha(alpha, promptColor = null, tintEnabled = null, animate = false, duration = 250) {
+    setWallpaperAlpha(alpha, promptColor = null, tintEnabled = null, animate = false, duration = 250, clockSample = null) {
         if (!this.clock)
             return;
+
+        if (clockSample)
+            this._clockSample = clockSample;
+        const effectiveClockSample = this._clockSample
+            ?? promptColor?.visualState?.sourceColor
+            ?? promptColor
+            ?? null;
 
         const timeEffect = this.clock._timeBlurEffect;
         const dateEffect = this.clock._dateBlurEffect;
@@ -412,13 +422,13 @@ export class GdmClockManager {
         let targetR = 1.0;
         let targetG = 1.0;
         let targetB = 1.0;
-        if (targetTintEnabled && promptColor) {
-            const computedTint = getClockTintColor(promptColor);
-            if (computedTint) {
-                targetR = computedTint.r / 255.0;
-                targetG = computedTint.g / 255.0;
-                targetB = computedTint.b / 255.0;
-            }
+        if (effectiveClockSample) {
+            const palette = resolveClockForegroundPalette(effectiveClockSample, {
+                tinted: targetTintEnabled,
+            });
+            targetR = palette.timeColor.r / 255.0;
+            targetG = palette.timeColor.g / 255.0;
+            targetB = palette.timeColor.b / 255.0;
         }
 
         const startAlpha = (timeEffect && timeEffect.tint_alpha !== undefined)
@@ -438,13 +448,14 @@ export class GdmClockManager {
         if (!needsAnimation) {
             this._stopAlphaTransition();
             this.clock.setTint(targetTintEnabled);
-            this.clock.setWallpaperAlpha(alpha, promptColor);
+            this.clock.setWallpaperAlpha(alpha, promptColor, clockSample ?? this._clockSample);
             return;
         }
 
         this._stopAlphaTransition();
         this._alphaTransitionActive = true;
         this.clock._promptColor = promptColor;
+        this.clock._clockSample = clockSample ?? this._clockSample;
 
         timeEffect.connectObject('notify::tint-alpha', () => {
             this.clock._alpha = timeEffect.tint_alpha;
@@ -467,7 +478,7 @@ export class GdmClockManager {
                 onComplete: () => {
                     this._stopAlphaTransition();
                     this.clock.setTint(targetTintEnabled);
-                    this.clock.setWallpaperAlpha(alpha, promptColor);
+                    this.clock.setWallpaperAlpha(alpha, promptColor, this._clockSample);
                 },
             });
             this.timeLabel.ease_property('@effects.wack-clock-time-glyph-blur.tint-r', targetR, easeParams);
