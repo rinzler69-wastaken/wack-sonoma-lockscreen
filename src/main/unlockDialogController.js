@@ -14,7 +14,7 @@ import {
 import { UnlockSequenceState } from './unlockState.js';
 import { applyClockAnimation, applyPromptAnimation } from './anims.js';
 import { _setActorVisible } from './mainUtils.js';
-import { PasswordIndicators, connectFailureShake } from './passwordField.js';
+import { PasswordIndicators, connectFailureShake, syncPasswordEye, destroyPasswordEye } from './passwordField.js';
 import { createKawaseBlurEffect, KawaseBlurEffect } from './kawaseBlurEffect.js';
 import { isLiveLockscreenVideoActive } from './liveLockscreenHelper.js';
 import { _setShellMain } from './liveLockscreenHelper.js';
@@ -377,9 +377,13 @@ export class UnlockDialogController {
             };
         }
 
+        if (authPrompt._entryArea)
+            authPrompt.add_style_class_name('wack-has-entry-area');
+
         connectFailureShake(authPrompt, this,
             () => this._extension._lockscreenMode === 'cupertino');
         this.syncPasswordIndicators(authPrompt);
+        syncPasswordEye(authPrompt, this._extension._lockscreenMode === 'cupertino');
 
         if (this._extension._lockscreenMode === 'cupertino') {
             if (authPrompt._message) {
@@ -736,6 +740,8 @@ export class UnlockDialogController {
         const authPrompt = dialog
             ? (dialog._authPrompt || (dialog._promptBox ? dialog._promptBox._authPrompt : null))
             : null;
+        if (authPrompt)
+            authPrompt.remove_style_class_name('wack-has-entry-area');
         if (authPrompt && authPrompt._wackOrigSetMessage) {
             authPrompt.setMessage = authPrompt._wackOrigSetMessage;
             delete authPrompt._wackOrigSetMessage;
@@ -746,6 +752,8 @@ export class UnlockDialogController {
             authPrompt._wackIndicators.destroy();
             delete authPrompt._wackIndicators;
         }
+        if (authPrompt)
+            destroyPasswordEye(authPrompt);
 
         if (dialog && dialog._notificationsBox) {
             dialog._notificationsBox.disconnectObject(this);

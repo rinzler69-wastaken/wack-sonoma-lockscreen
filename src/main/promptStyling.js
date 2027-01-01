@@ -3,6 +3,7 @@ import Clutter from 'gi://Clutter';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { _log, _logError } from './mainUtils.js';
 import {
+    getAlertTextStyle,
     getChromeAlpha,
     getHintTextStyle,
     getPromptDimVeilAlpha,
@@ -384,7 +385,10 @@ export class PromptStyling {
         if (effectiveColor || effectiveAlpha != null) {
             const msgStyle = getHintTextStyle(effectiveColor, effectiveAlpha);
             if (authPrompt._message) {
-                authPrompt._message.set_style(msgStyle);
+                const isWarning = authPrompt._message.has_style_class_name('login-dialog-message-warning');
+                authPrompt._message.set_style(isWarning
+                    ? getAlertTextStyle(effectiveColor)
+                    : msgStyle);
                 authPrompt._message.add_style_class_name('wack-cupertino-message');
             }
             if (authPrompt._capsLockWarningLabel)

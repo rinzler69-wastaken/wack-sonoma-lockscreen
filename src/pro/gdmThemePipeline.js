@@ -4,7 +4,7 @@ import GLib from 'gi://GLib';
 import St from 'gi://St';
 import Shell from 'gi://Shell';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
-import { getWallpaperAlpha, getWallpaperPromptColor } from '../main/alphaManager.js';
+import { getWallpaperClockState, getWallpaperPromptColor } from '../main/alphaManager.js';
 import { initCache } from '../main/alphaCache.js';
 import { resolveSlideshowXmlContent } from '../main/constants.js';
 import { resolveGdmAccessibleUri, _log, _logError } from './gdmUtils.js';
@@ -326,6 +326,7 @@ export class GdmThemeStore {
                 is_color: v.is_color ?? rawMeta.is_color,
                 clockAlpha: v.clockAlpha ?? (isSameSource ? rawMeta.clockAlpha : null),
                 promptColor: v.promptColor ?? (isSameSource ? rawMeta.promptColor : null),
+                clockSample: v.clockSample ?? (isSameSource ? rawMeta.clockSample : null),
                 active_color_scheme: scheme,
             };
         }
@@ -368,6 +369,7 @@ export class GdmThemeStore {
         );
 
         const clockAlpha = isSlideMismatch ? null : (meta.clockAlpha ?? null);
+        const clockSample = isSlideMismatch ? null : (meta.clockSample ?? null);
 
         const theme = this._freeze({
             userName,
@@ -378,6 +380,7 @@ export class GdmThemeStore {
             image,          // the single image the palette is sampled from
             palette,        // { mode, image, layoutKey, isShipped, value } | null
             clockAlpha,
+            clockSample,
         });
         this._themes.set(userName, theme);
 
@@ -508,7 +511,7 @@ export class GdmThemeStore {
                 pictureOptions: meta.style,
             };
             const userVibrancy = this._userVibrancy(meta);
-            const [value, alpha] = await Promise.all([
+            const [value, clockState] = await Promise.all([
                 getWallpaperPromptColor({
                     ...common,
                     wellH: layout.wellH,
@@ -523,9 +526,9 @@ export class GdmThemeStore {
                     powerOffBounds: layout.bounds.powerOff,
                     vibrancyMode: userVibrancy,
                 }),
-                (snapshot.clockAlpha !== null && snapshot.slide === null)
-                    ? Promise.resolve(snapshot.clockAlpha)
-                    : getWallpaperAlpha({ ...common, textLuminance: 1.0 }),
+                (snapshot.clockAlpha !== null && snapshot.slide === null && snapshot.clockSample)
+                    ? Promise.resolve({ alpha: snapshot.clockAlpha, sample: snapshot.clockSample })
+                    : getWallpaperClockState({ ...common, textLuminance: 1.0 }),
             ]);
             if (this._cancellable.is_cancelled())
                 return;
@@ -547,7 +550,7 @@ export class GdmThemeStore {
                 value,
             };
             this._paletteCache.set(this._paletteKey(snapshot.image, userVibrancy), palette);
-            this._themes.set(userName, this._freeze({ ...current, palette, clockAlpha: alpha }));
+            this._themes.set(userName, this._freeze({ ...current, palette, clockAlpha: clockState.alpha, clockSample: clockState.sample }));
             this._onChanged(userName);
         } finally {
             this._busy = false;
@@ -728,12 +731,13 @@ export class GdmThemeStore {
             backgroundDimmer: defaultDimmer,
             dateStyle: this._settings ? (this._settings.get_string('date-style') || 'full') : 'full',
             clockAlpha: 0.6,
+            clockSample: null,
             lockscreenMode: this._settings ? this._settings.get_string('lockscreen-mode') : 'cupertino',
             active_color_scheme: dark ? 1 : 0,
         };
         return this._freeze({
             userName: 'gdm', meta, rawMeta: meta, xmlText: null, slide: null,
-            image: uri, palette: null, clockAlpha: 0.6,
+            image: uri, palette: null, clockAlpha: 0.6, clockSample: null,
         });
     }
 

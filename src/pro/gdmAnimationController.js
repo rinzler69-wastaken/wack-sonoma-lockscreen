@@ -4,6 +4,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { WackCupertinoRestPrompt } from '../main/cupertinoPrompt.js';
 import { _log, _setActorVisible, GDM_CROSSFADE_DURATION } from './gdmUtils.js';
 import { VERTICAL_BOX } from '../main/mainUtils.js';
+import { syncPasswordEye } from '../main/passwordField.js';
 
 export class GdmAnimationController {
     constructor(gdmManager) {
@@ -361,6 +362,8 @@ export class GdmAnimationController {
         _log('[WACK/GdmManager] _onUserSelected called');
         const authPrompt = this._gdm._dialog?._authPrompt;
         if (!authPrompt) return;
+        if (authPrompt._entryArea && !authPrompt.has_style_class_name?.('wack-has-entry-area'))
+            authPrompt.add_style_class_name('wack-has-entry-area');
         this._gdm._authState.selectUser(this._gdm._authState.isNotListed);
         this.animateSessionMenuButtonIn();
         this._gdm._powerButtons?.syncQuickSettingsVisibility();
@@ -383,6 +386,7 @@ export class GdmAnimationController {
                 authPrompt._message.remove_style_class_name('wack-cupertino-message');
             if (authPrompt._capsLockWarningLabel)
                 authPrompt._capsLockWarningLabel.remove_style_class_name('wack-cupertino-caps-lock-warning');
+            syncPasswordEye(authPrompt, false);
             this._gdm._clearCupertinoPromptBackground();
             _setActorVisible(this._gdm._getLockscreenMessageActor(), false, 0);
             this.setLegacyPromptChrome(true);
@@ -434,6 +438,7 @@ export class GdmAnimationController {
         authPrompt.scale_y = 1;
         authPrompt.set_pivot_point(0, 0);
         authPrompt.add_style_class_name('wack-cupertino-prompt');
+        syncPasswordEye(authPrompt, true);
 
         if (authPrompt._message) {
             authPrompt._message.add_style_class_name('wack-cupertino-message');
@@ -502,6 +507,7 @@ export class GdmAnimationController {
 
         authPrompt.remove_style_class_name('wack-cupertino-prompt');
         authPrompt.remove_style_class_name('wack-gdm-legacy-prompt');
+        syncPasswordEye(authPrompt, false);
         this._gdm._clearCupertinoPromptBackground();
 
         if (authPrompt._message) {

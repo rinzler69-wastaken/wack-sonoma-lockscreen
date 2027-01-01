@@ -215,7 +215,13 @@ export class GdmWallpaperManager {
             else if (this._gdm._settings)
                 clockTintToSet = this._gdm._settings.get_boolean('clock-tint');
 
-            this._gdm._clockManager.setWallpaperAlpha(alphaToSet, promptColorToSet, clockTintToSet, animate, GDM_CROSSFADE_DURATION);
+            let clockSampleToSet = null;
+            if (theme.clockSample)
+                clockSampleToSet = theme.clockSample;
+            else if (theme.meta && theme.meta.clockSample)
+                clockSampleToSet = theme.meta.clockSample;
+
+            this._gdm._clockManager.setWallpaperAlpha(alphaToSet, promptColorToSet, clockTintToSet, animate, GDM_CROSSFADE_DURATION, clockSampleToSet);
             if (this._gdm._clockManager.clock && theme.meta) {
                 if (theme.meta.clockFormat !== undefined)
                     this._gdm._clockManager.clock.setClockFormat(theme.meta.clockFormat);

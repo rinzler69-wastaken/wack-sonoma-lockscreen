@@ -2,6 +2,7 @@ import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import {
+    getAlertTextStyle,
     getChromeAlpha,
     getHintTextStyle,
     getPromptDimVeilAlpha,
@@ -365,7 +366,10 @@ export class GdmPromptStyling {
         if (effectiveColor || effectiveAlpha != null) {
             const msgStyle = getHintTextStyle(effectiveColor, effectiveAlpha);
             if (authPrompt._message) {
-                authPrompt._message.set_style(msgStyle);
+                const isWarning = authPrompt._message.has_style_class_name('login-dialog-message-warning');
+                authPrompt._message.set_style(isWarning
+                    ? getAlertTextStyle(effectiveColor)
+                    : msgStyle);
                 authPrompt._message.add_style_class_name('wack-cupertino-message');
             }
             if (authPrompt._capsLockWarningLabel)

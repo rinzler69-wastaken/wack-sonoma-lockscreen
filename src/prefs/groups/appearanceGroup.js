@@ -3,6 +3,7 @@ import Gio from 'gi://Gio';
 import Gtk from 'gi://Gtk';
 
 import { buildComboRow } from '../prefsUtils.js';
+import { CLOCK_WEIGHT_OPTIONS, getClockWeightIndex } from '../../main/clockWeights.js';
 
 function buildSwitchRow(settings, key, title, subtitle) {
     const row = new Adw.SwitchRow({ title, subtitle });
@@ -15,18 +16,65 @@ export function buildAppearanceGroup(settings, _, settingsSignalIds) {
         title: _('Clock and Date'),
     });
 
-    const clockWeightRow = buildComboRow(settings, 'clock-weight',
-        _('Clock Weight'),
-        _('Font weight of the lockscreen time.'),
-        [
-            ['light', 'Light'],
-            ['regular', 'Regular'],
-            ['medium', 'Medium'],
-            ['semibold', 'Semibold'],
-            ['bold', 'Bold'],
-            ['heavy', 'Heavy'],
-        ],
-        _);
+    const clockWeightRow = new Adw.ActionRow({
+        title: _('Clock Weight'),
+        subtitle: _('Font weight of the lockscreen time.'),
+    });
+
+    const clockWeightValueLabel = new Gtk.Label({
+        valign: Gtk.Align.CENTER,
+        width_chars: 8,
+        xalign: 1.0,
+        css_classes: ['dim-label'],
+    });
+
+    const clockWeightScale = new Gtk.Scale({
+        orientation: Gtk.Orientation.HORIZONTAL,
+        adjustment: new Gtk.Adjustment({
+            lower: 0,
+            upper: CLOCK_WEIGHT_OPTIONS.length - 1,
+            step_increment: 1,
+            page_increment: 1,
+            value: 0,
+        }),
+        draw_value: false,
+        digits: 0,
+        round_digits: 0,
+        width_request: 190,
+        valign: Gtk.Align.CENTER,
+    });
+    for (let i = 0; i < CLOCK_WEIGHT_OPTIONS.length; i++)
+        clockWeightScale.add_mark(i, Gtk.PositionType.BOTTOM, null);
+
+    let syncingClockWeight = false;
+    const syncClockWeightUi = () => {
+        const key = settings.get_string('clock-weight');
+        const index = getClockWeightIndex(key);
+        const option = CLOCK_WEIGHT_OPTIONS[index] ?? CLOCK_WEIGHT_OPTIONS[3];
+        syncingClockWeight = true;
+        clockWeightScale.set_value(index);
+        clockWeightValueLabel.label = `${_(option.label)} (${option.weight})`;
+        syncingClockWeight = false;
+    };
+    syncClockWeightUi();
+
+    clockWeightScale.connect('value-changed', () => {
+        if (syncingClockWeight)
+            return;
+        const raw = clockWeightScale.get_value();
+        const index = Math.max(0, Math.min(CLOCK_WEIGHT_OPTIONS.length - 1, Math.round(raw)));
+        if (Math.abs(raw - index) > 0.001) {
+            syncingClockWeight = true;
+            clockWeightScale.set_value(index);
+            syncingClockWeight = false;
+        }
+        const option = CLOCK_WEIGHT_OPTIONS[index];
+        if (option && settings.get_string('clock-weight') !== option.value)
+            settings.set_string('clock-weight', option.value);
+        if (option)
+            clockWeightValueLabel.label = `${_(option.label)} (${option.weight})`;
+    });
+
     const resetClockWeightButton = new Gtk.Button({
         icon_name: 'view-refresh-symbolic',
         tooltip_text: _('Restore defaults'),
@@ -34,13 +82,26 @@ export function buildAppearanceGroup(settings, _, settingsSignalIds) {
         valign: Gtk.Align.CENTER,
     });
     resetClockWeightButton.connect('clicked', () => settings.reset('clock-weight'));
-    clockWeightRow.add_suffix(resetClockWeightButton);
 
     const syncClockWeightReset = () => {
         resetClockWeightButton.sensitive = settings.get_user_value('clock-weight') !== null;
     };
     syncClockWeightReset();
-    const clockWeightSignal = settings.connect('changed::clock-weight', syncClockWeightReset);
+
+    const clockWeightSuffix = new Gtk.Box({
+        orientation: Gtk.Orientation.HORIZONTAL,
+        spacing: 8,
+        valign: Gtk.Align.CENTER,
+    });
+    clockWeightSuffix.append(clockWeightValueLabel);
+    clockWeightSuffix.append(clockWeightScale);
+    clockWeightSuffix.append(resetClockWeightButton);
+    clockWeightRow.add_suffix(clockWeightSuffix);
+
+    const clockWeightSignal = settings.connect('changed::clock-weight', () => {
+        syncClockWeightUi();
+        syncClockWeightReset();
+    });
     clockWeightRow.connect('destroy', () => settings.disconnect(clockWeightSignal));
     group.add(clockWeightRow);
 

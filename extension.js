@@ -17,7 +17,7 @@ import {
     resetAnimationActors,
 } from './src/main/anims.js';
 import { WackClock } from './src/main/wackClock.js';
-import { getWallpaperAlpha, getWallpaperPromptColor, clearCache, initCache, precacheSlideshow } from './src/main/alphaManager.js';
+import { getWallpaperClockState, getWallpaperPromptColor, clearCache, initCache, precacheSlideshow } from './src/main/alphaManager.js';
 import { WackLayout } from './src/main/layoutManager.js';
 import { NotificationManager } from './src/main/notificationManager.js';
 import {
@@ -653,27 +653,32 @@ export default class WackLockscreenClockExtension extends Extension {
             ? { ...wallpaperParams, uri: inactiveUri }
             : null;
 
-        const [alpha, promptColor, inactiveAlpha, inactivePromptColor] = await Promise.all([
-            getWallpaperAlpha({ ...wallpaperParams, textLuminance }),
+        const [clockState, promptColor, inactiveClockState, inactivePromptColor] = await Promise.all([
+            getWallpaperClockState({ ...wallpaperParams, textLuminance }),
             getWallpaperPromptColor(wallpaperParams),
-            inactiveWallpaperParams ? getWallpaperAlpha({ ...inactiveWallpaperParams, textLuminance }) : Promise.resolve(null),
+            inactiveWallpaperParams ? getWallpaperClockState({ ...inactiveWallpaperParams, textLuminance }) : Promise.resolve(null),
             inactiveWallpaperParams ? getWallpaperPromptColor(inactiveWallpaperParams) : Promise.resolve(null),
         ]);
 
         if (seq !== this._wallpaperUpdateSeq)
             return;
 
+        const alpha = clockState?.alpha ?? 0.6;
+        const clockSample = clockState?.sample ?? null;
+        const inactiveAlpha = inactiveClockState?.alpha ?? null;
+        const inactiveClockSample = inactiveClockState?.sample ?? null;
+
         _log(`[WACK/Extension] _updateClockAlphaAndPromptColor - uri: ${uri}, alpha: ${alpha}, yCenterFraction: ${yCenterFraction}`);
 
         if (dialog?._clock)
-            dialog._clock.setWallpaperAlpha(alpha, promptColor);
+            dialog._clock.setWallpaperAlpha(alpha, promptColor, clockSample);
 
         if (this._clockLayoutManager?.updateHintStyle)
             this._clockLayoutManager.updateHintStyle(promptColor, alpha);
 
         // <GDM_EXCLUDE>
         if (this._crossSessionManager)
-            this._crossSessionManager.setClockAlphaAndPromptColor(alpha, promptColor, inactiveAlpha, inactivePromptColor);
+            this._crossSessionManager.setClockAlphaAndPromptColor(alpha, promptColor, inactiveAlpha, inactivePromptColor, clockSample, inactiveClockSample);
         // </GDM_EXCLUDE>
 
         const activeRestPrompt = this._cupertinoPromptManager?.restPrompt;

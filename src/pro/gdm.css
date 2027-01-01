@@ -169,11 +169,57 @@
     border: none !important;
 }
 
+/* GNOME 51+ wraps _entry and _defaultButtonWell inside _entryArea alongside
+   cancelButton and a matching width spacer inside _mainBox. Restore the same
+   compact Sonoma pill geometry as the lockscreen: compact row spacing, cleared
+   entry-area margins, 34px cancel circle, and right padding for the eye. */
+.login-dialog .wack-cupertino-prompt.wack-has-entry-area.login-dialog-prompt-layout,
+.login-dialog .wack-cupertino-prompt .wack-has-entry-area.login-dialog-prompt-layout {
+    width: 19.2em !important;
+}
+
+.login-dialog .wack-cupertino-prompt.wack-has-entry-area .login-dialog-button-box,
+.login-dialog .wack-cupertino-prompt .wack-has-entry-area .login-dialog-button-box {
+    spacing: 9px !important;
+}
+
+.login-dialog .wack-cupertino-prompt.wack-has-entry-area .login-dialog-input-well,
+.login-dialog .wack-cupertino-prompt .wack-has-entry-area .login-dialog-input-well {
+    margin: 0 !important;
+}
+
+.login-dialog .wack-cupertino-prompt.wack-has-entry-area .login-dialog-prompt-entry-area,
+.login-dialog .wack-cupertino-prompt .wack-has-entry-area .login-dialog-prompt-entry-area {
+    margin: 0 !important;
+}
+
+.login-dialog .wack-cupertino-prompt.wack-has-entry-area .login-dialog-prompt-entry,
+.login-dialog .wack-cupertino-prompt .wack-has-entry-area .login-dialog-prompt-entry {
+    padding: 0 2.6em 0 12px !important;
+}
+
+.login-dialog .wack-cupertino-prompt.wack-has-entry-area .login-dialog-prompt-entry:rtl,
+.login-dialog .wack-cupertino-prompt .wack-has-entry-area .login-dialog-prompt-entry:rtl {
+    padding: 0 12px 0 2.6em !important;
+}
+
+.login-dialog .wack-cupertino-prompt.wack-has-entry-area .login-dialog-default-button-well,
+.login-dialog .wack-cupertino-prompt .wack-has-entry-area .login-dialog-default-button-well {
+    margin-right: 6px !important;
+}
+
+.login-dialog .wack-cupertino-prompt.wack-has-entry-area .login-dialog-default-button-well:rtl,
+.login-dialog .wack-cupertino-prompt .wack-has-entry-area .login-dialog-default-button-well:rtl {
+    margin-right: 0 !important;
+    margin-left: 6px !important;
+}
+
 /* Sync GDM Cupertino cancel button styling with the prompt entry */
 .login-dialog .wack-cupertino-prompt .login-dialog-button.cancel-button {
     opacity: 1 !important;
     background-color: rgba(236, 236, 236, 0.175);
     color: rgba(255, 255, 255, 0.85) !important;
+    margin: 0 !important;
     padding: 0.5px !important;
     height: 34px !important;
     width: 34px !important;
@@ -288,6 +334,60 @@
     text-align: center !important;
     text-wrap: wrap !important;
     text-shadow: 0 1px 7px rgba(0, 0, 0, 0.225);
+}
+
+/* Cupertino GDM message hierarchy: compact alert below the entry, not a gap. */
+.login-dialog .login-dialog-message.wack-cupertino-message,
+.wack-cupertino-message {
+    margin-top: 10px !important;
+    margin-bottom: 0 !important;
+    min-height: 0 !important;
+    padding: 0 8px !important;
+    font-size: 13px !important;
+    font-weight: 500 !important;
+}
+
+.login-dialog .login-dialog-message.wack-cupertino-message.login-dialog-message-warning,
+.wack-cupertino-message.login-dialog-message-warning {
+    color: rgba(255, 180, 171, 0.96) !important;
+    font-weight: 600 !important;
+}
+
+/* ── Cupertino: GNOME 51 password eye (replaces submit chevron) ───────── */
+
+.wack-cupertino-eye {
+    width: 30px;
+    height: 30px;
+    min-width: 30px;
+    min-height: 30px;
+    padding: 0 !important;
+    margin: 0 !important;
+    border: none !important;
+    border-radius: 9999px !important;
+    background-color: transparent !important;
+    background-image: none !important;
+    box-shadow: none !important;
+    color: rgba(255, 255, 255, 0.78);
+}
+
+.wack-cupertino-eye:hover {
+    background-color: rgba(255, 255, 255, 0.10) !important;
+    color: #ffffff;
+}
+
+.wack-cupertino-eye:active {
+    background-color: rgba(255, 255, 255, 0.18) !important;
+}
+
+.wack-cupertino-eye:focus {
+    border: 1px solid rgba(255, 255, 255, 0.8) !important;
+    outline: none !important;
+}
+
+.wack-cupertino-eye StIcon,
+.wack-cupertino-eye-icon {
+    icon-size: 16px;
+    -st-icon-style: symbolic;
 }
 
 /* ── GDM User Selection Box & Items ───────────────────────────────────── */
