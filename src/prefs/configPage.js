@@ -4,12 +4,21 @@ import { buildModeGroup } from './groups/modeGroup.js';
 import { buildDisplayPowerGroup } from './groups/displayPowerGroup.js';
 import { buildAppearanceGroup } from './groups/appearanceGroup.js';
 import { buildExtrasGroup } from './groups/extrasGroup.js';
+import { buildPreviewGroup } from './groups/previewGroup.js';
 
 export function buildConfigPage(extensionPreferences, window, settings, _, settingsSignalIds, cleanupCallbacks) {
     const animPage = new Adw.PreferencesPage({
         title: _('Configuration'),
         icon_name: 'system-lock-screen-symbolic',
     });
+
+    const { group: previewGroup } = buildPreviewGroup(
+        settings,
+        _,
+        settingsSignalIds,
+        cleanupCallbacks
+    );
+    animPage.add(previewGroup);
 
     const { group: generalGroup } = buildGeneralGroup(
         settings,
