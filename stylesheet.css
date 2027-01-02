@@ -473,6 +473,16 @@
     spacing: 0 !important;
 }
 
+/* Cupertino lockscreen: match the PAM alert spacing below the pill. Keep this
+   scoped to .unlock-dialog so GDM keeps its existing warning placement. */
+.unlock-dialog .wack-cupertino-prompt .caps-lock-warning-label {
+    margin-top: 10px !important;
+}
+
+.unlock-dialog .wack-cupertino-prompt .caps-lock-warning-label.wack-caps-warning-hidden {
+    margin-top: 0 !important;
+}
+
 .unlock-dialog .login-dialog-message,
 .unlock-dialog .login-dialog-message-hint,
 .unlock-dialog .login-dialog-message-warning,

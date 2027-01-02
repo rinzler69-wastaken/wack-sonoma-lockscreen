@@ -155,6 +155,7 @@ export class PasswordIndicators {
             this._warning = warning;
             warning._sync = () => {
                 warning.remove_all_transitions();
+                warning.add_style_class_name('wack-caps-warning-hidden');
                 warning.set({ height: 0, opacity: 0 });
             };
             warning._sync();
@@ -364,6 +365,7 @@ export class PasswordIndicators {
 
         if (restoreEntry && this._box) {
             if (this._warning) {
+                this._warning.remove_style_class_name('wack-caps-warning-hidden');
                 delete this._warning._sync;
                 this._warning._sync(false);
             }
