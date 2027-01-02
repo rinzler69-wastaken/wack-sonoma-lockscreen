@@ -171,14 +171,35 @@ export const WackCupertinoRestPrompt = GObject.registerClass(
             const userWidget = this._userWell ? this._userWell.get_child() : null;
             const label = userWidget ? userWidget._label : null;
             if (!label) return;
-            if (this._lastVisualState || this._lastClockAlpha != null) {
-                const styleArg = this._lastVisualState !== null && this._lastVisualState !== undefined
-                    ? this._lastVisualState : this._lastClockAlpha;
-                label.set_style(getUserLabelStyle(
-                    styleArg,
-                    this._adaptiveForeground ? this._lastBackdropPalette : null
-                ));
+
+            if (!this._adaptiveForeground) {
+                label.set_style('color: rgba(255, 255, 255, 0.9) !important;');
+                return;
             }
+
+            const visualState = this._lastVisualState
+                ?? this._extension?._lastPromptColor
+                ?? null;
+            const alpha = this._lastClockAlpha
+                ?? this._extension?._lastClockAlpha
+                ?? null;
+            if (!visualState && alpha == null) {
+                // Keep the theme default until a wallpaper sample is available.
+                label.set_style(null);
+                return;
+            }
+
+            let palette = this._lastBackdropPalette;
+            if (visualState && !palette) {
+                palette = resolveBackdropForegroundPalette(visualState);
+                this._lastBackdropPalette = palette;
+            }
+            const styleArg = visualState ?? alpha;
+            label.set_style(getUserLabelStyle(
+                styleArg,
+                palette,
+                { explicitLightColor: true }
+            ));
         }
 
         _applyHintLabelStyle() {

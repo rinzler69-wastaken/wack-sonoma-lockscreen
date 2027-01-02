@@ -7,7 +7,8 @@ import {
     getChromeAlpha,
     getHintTextStyle,
     getPromptDimVeilAlpha,
-    getAcrylicChipBackground,
+    getAdaptiveAcrylicChipBackground,
+    getAdaptiveWackPillBackground,
     getPromptEntryTextStyle,
     getPromptPlaceholderStyle,
     getUserLabelStyle,
@@ -33,6 +34,7 @@ export class PromptStyling {
         this._promptEntry = null;
         this._tornDown = false;
         this._lastPromptPalette = null;
+        this._promptUserWell = null;
     }
 
     _isDialogAlive() {
@@ -165,6 +167,8 @@ export class PromptStyling {
 
     onDialogDestroyed() {
         this._clearEntryFocusIdle();
+        // The actor may already be disposed by the time GNOME emits destroy.
+        this._unbindPromptUserWell(false);
         if (this.cursorBlinkTimeoutId) {
             GLib.source_remove(this.cursorBlinkTimeoutId);
             this.cursorBlinkTimeoutId = null;
@@ -198,6 +202,7 @@ export class PromptStyling {
             if (blur)
                 entry.remove_effect(blur);
 
+            this._unbindPromptUserWell();
             this._restorePromptHintForeground(entry);
             this._lastPromptPalette = null;
             if (authPrompt?._wackIndicators?.setForegroundStyle)
@@ -296,6 +301,7 @@ export class PromptStyling {
             }
         }
 
+        this._bindPromptUserWell(this._getAuthPrompt());
         this._updatePromptEntryStyle(entry);
     }
 
@@ -332,10 +338,14 @@ export class PromptStyling {
         let bgStyle = '';
 
         if (!isCupertino) {
-            // WACK keeps its stylesheet pill; only the foreground adapts.
+            // Preserve the stylesheet pill on dark wallpapers; only bright
+            // wallpapers get an adaptive fill that keeps the pill visible.
             const blur = entry.get_effect('wack-prompt-acrylic-blur');
             if (blur)
                 entry.remove_effect(blur);
+            const wackBg = getAdaptiveWackPillBackground(color, { isFocused });
+            if (wackBg)
+                bgStyle = ` background-color: ${wackBg} !important; background-image: none !important;`;
         } else if (!isSolid) {
             let blur = entry.get_effect('wack-prompt-acrylic-blur');
             if (!blur) {
@@ -355,7 +365,7 @@ export class PromptStyling {
                 blur.live = this._blurLive;
             }
 
-            const tintColor = getAcrylicChipBackground(color, isFocused);
+            const tintColor = getAdaptiveAcrylicChipBackground(color, isFocused);
 
             if (isFocused) {
                 if (color.shadowAlpha !== undefined)
@@ -428,6 +438,29 @@ export class PromptStyling {
             : null;
     }
 
+    _bindPromptUserWell(authPrompt) {
+        const userWell = authPrompt?._userWell;
+        if (!userWell || this._promptUserWell === userWell)
+            return;
+        this._unbindPromptUserWell();
+        this._promptUserWell = userWell;
+        userWell.connectObject(
+            'notify::child', () => {
+                if (!this._isDialogAlive())
+                    return;
+                this.updatePromptMessageStyle(this._lastPromptColor, this._lastClockAlpha);
+            },
+            this
+        );
+    }
+
+    _unbindPromptUserWell(disconnect = true) {
+        const userWell = this._promptUserWell;
+        this._promptUserWell = null;
+        if (disconnect && userWell)
+            userWell.disconnectObject(this);
+    }
+
     _applyPromptHintForeground(entry, palette) {
         if (!entry)
             return;
@@ -494,6 +527,8 @@ export class PromptStyling {
         const authPrompt = this._getAuthPrompt();
         if (!authPrompt)
             return;
+
+        this._bindPromptUserWell(authPrompt);
 
         const promptActor = this._extension ? this._extension._promptActor : null;
         const isCupertino = this._extension._lockscreenMode === 'cupertino' ||

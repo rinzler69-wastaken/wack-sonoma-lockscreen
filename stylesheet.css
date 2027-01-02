@@ -240,12 +240,12 @@
     spacing: 5px !important;
 }
 
-/* Rest state: label at full size */
+/* Rest state: label at full size. Color comes from getUserLabelStyle so the
+   name follows the adaptive wallpaper polarity (white or graphite). */
 .wack-cupertino-rest .user-widget-label {
     font-size: 19px !important;
     font-weight: 600 !important;
     letter-spacing: 0 !important;
-    color: rgba(255, 255, 255, 0.9) !important;
 }
 
 /* Prompt state: label suppressed */

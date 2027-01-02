@@ -14,6 +14,11 @@ export const PROMPT_BRIGHT_HUE_MIN_CHROMA = 0.08;
 export const PROMPT_BRIGHT_HUE_LIGHTNESS_THRESHOLD = 0.72;
 export const PROMPT_INVERSE_ALPHA_CEILING = 0.18;
 
+// Minimum APCA separation between a bright-wallpaper prompt pill and the
+// wallpaper behind it. Below this the translucent pill reads as part of the
+// background instead of a distinct control.
+export const PROMPT_PILL_VISIBILITY_APCA = 30;
+
 // Tuning range for the dynamic password prompt box-shadow alpha.
 //   At FLOOR (0.0175): subtle shadow on very dark wallpapers.
 //   At ROOF  (0.1175): maximum shadow depth on bright wallpapers (like pink clouds).
@@ -491,7 +496,7 @@ export function getPromptShadowAlpha(visualStateOrLightness) {
     return clamp01(Math.max(PROMPT_SHADOW_FLOOR, Math.min(PROMPT_SHADOW_ROOF, shadowAlpha)));
 }
 
-export function getUserLabelStyle(visualStateOrLightness, foregroundPalette = null) {
+export function getUserLabelStyle(visualStateOrLightness, foregroundPalette = null, options = {}) {
     if (foregroundPalette?.useDarkForeground) {
         const color = foregroundPalette.primary ?? CLOCK_DARK_TEXT;
         const shadow = foregroundPalette.shadowAlpha > 0.02
@@ -500,7 +505,10 @@ export function getUserLabelStyle(visualStateOrLightness, foregroundPalette = nu
         return `color: rgba(${color.r}, ${color.g}, ${color.b}, 0.94) !important; ${shadow}`;
     }
     const shadowAlpha = getUserLabelShadowAlpha(visualStateOrLightness);
-    return `text-shadow: 0 1px 10px rgba(0, 0, 0, ${shadowAlpha.toFixed(3)}) !important;`;
+    const lightColor = options?.explicitLightColor
+        ? 'color: rgba(255, 255, 255, 0.9) !important; '
+        : '';
+    return `${lightColor}text-shadow: 0 1px 10px rgba(0, 0, 0, ${shadowAlpha.toFixed(3)}) !important;`;
 }
 
 /**
@@ -801,16 +809,158 @@ function getPromptChipSurfaces(color, { isFocused = false, vibrancyMode = null, 
         return [dim(color)];
     }
 
-    // Acrylic/live: raw sampled backdrop + tint overlay, then the unfocused
-    // inset veil used by PromptStyling's box-shadow.
+    // Acrylic/live: raw sampled backdrop + adaptive tint overlay, then the
+    // unfocused inset veil used by PromptStyling's box-shadow.
     const raw = extractSampleColor(color);
-    const tint = getAcrylicChipTint(color, isFocused);
+    const tint = resolveAdaptiveAcrylicChipTint(color, isFocused);
     let surface = blendOverOpaque(raw, tint, tint.alpha);
     if (!isFocused) {
         const veilAlpha = getPromptDimVeilAlpha(visualState);
         surface = blendOverOpaque(surface, { r: 0, g: 0, b: 0 }, veilAlpha);
     }
     return [surface];
+}
+
+function composePillSurface(raw, tint, veilAlpha = 0) {
+    let surface = blendOverOpaque(raw, tint, tint.alpha);
+    if (veilAlpha > 0)
+        surface = blendOverOpaque(surface, { r: 0, g: 0, b: 0 }, veilAlpha);
+    return surface;
+}
+
+function getPillVisibility(surface, raw) {
+    return Math.abs(getApcaContrast(
+        surface.r, surface.g, surface.b,
+        raw.r, raw.g, raw.b
+    ));
+}
+
+/**
+ * Strengthens a bright-wallpaper pill tint only as far as needed to keep the
+ * pill distinguishable from the wallpaper. Dark-wallpaper callers never reach
+ * this path, so their existing translucent style stays byte-identical.
+ */
+function ensurePillVisibility(raw, baseTint, { veilAlpha = 0, minContrast = PROMPT_PILL_VISIBILITY_APCA } = {}) {
+    if (!baseTint)
+        return null;
+
+    const evaluate = (r, g, b, alpha) => {
+        const tint = {
+            r: clamp255(r),
+            g: clamp255(g),
+            b: clamp255(b),
+            alpha: clamp01(alpha),
+        };
+        const surface = composePillSurface(raw, tint, veilAlpha);
+        return {
+            tint,
+            contrast: getPillVisibility(surface, raw),
+        };
+    };
+
+    const base = evaluate(baseTint.r, baseTint.g, baseTint.b, baseTint.alpha);
+    if (base.contrast >= minContrast)
+        return base.tint;
+
+    // First deepen the existing hue-preserving tint. If even black at the
+    // base alpha is not enough (neutral bright wallpapers), raise the alpha.
+    const darkAtBaseAlpha = evaluate(0, 0, 0, baseTint.alpha);
+    if (darkAtBaseAlpha.contrast >= minContrast) {
+        let lo = 0;
+        let hi = 1;
+        for (let i = 0; i < 10; i++) {
+            const mid = (lo + hi) / 2;
+            const candidate = evaluate(
+                baseTint.r * (1 - mid),
+                baseTint.g * (1 - mid),
+                baseTint.b * (1 - mid),
+                baseTint.alpha
+            );
+            if (candidate.contrast >= minContrast)
+                hi = mid;
+            else
+                lo = mid;
+        }
+        return evaluate(
+            baseTint.r * (1 - hi),
+            baseTint.g * (1 - hi),
+            baseTint.b * (1 - hi),
+            baseTint.alpha
+        ).tint;
+    }
+
+    const max = evaluate(0, 0, 0, 1);
+    if (max.contrast < minContrast)
+        return max.tint;
+
+    let lo = baseTint.alpha;
+    let hi = 1;
+    for (let i = 0; i < 10; i++) {
+        const mid = (lo + hi) / 2;
+        const candidate = evaluate(0, 0, 0, mid);
+        if (candidate.contrast >= minContrast)
+            hi = mid;
+        else
+            lo = mid;
+    }
+    return evaluate(0, 0, 0, hi).tint;
+}
+
+/**
+ * Lockscreen-only adaptive acrylic tint. Keeps the original tint on dark
+ * wallpapers and strengthens bright-wallpaper pills just enough to remain
+ * visible. GDM's getAcrylicChipBackground() intentionally keeps using the
+ * unmodified legacy tint.
+ */
+export function resolveAdaptiveAcrylicChipTint(color, isFocused = false) {
+    const key = `adaptiveAcrylicTint|${isFocused ? 1 : 0}`;
+    return getCachedForegroundPalette(_chipForegroundCache, color, key, () => {
+        const baseTint = getAcrylicChipTint(color, isFocused);
+        const visualState = color?.visualState ?? color;
+        const isBright = visualState?.useInverse ?? visualState?.isBrightSample ?? false;
+        if (!isBright)
+            return baseTint;
+
+        // Evaluate the fill itself rather than the inset edge shadow: the
+        // shadow only accents the rim and must not hide a pill that is
+        // effectively transparent across its center.
+        const raw = extractSampleColor(color);
+        const minContrast = PROMPT_PILL_VISIBILITY_APCA + (isFocused ? 6 : 0);
+        return ensurePillVisibility(raw, baseTint, { minContrast });
+    });
+}
+
+export function getAdaptiveAcrylicChipBackground(color, isFocused = false) {
+    const tint = resolveAdaptiveAcrylicChipTint(color, isFocused);
+    return `rgba(${tint.r}, ${tint.g}, ${tint.b}, ${tint.alpha.toFixed(3)})`;
+}
+
+/**
+ * Lockscreen-only adaptive fill for the classic WACK pill. Returns null on
+ * dark wallpapers so the stylesheet's existing translucent white pill remains
+ * untouched. On bright wallpapers returns a tint that keeps the pill visible.
+ */
+export function resolveAdaptiveWackPillTint(color, options = {}) {
+    const isFocused = Boolean(options.isFocused);
+    const key = `wackFill|${isFocused ? 1 : 0}`;
+    return getCachedForegroundPalette(_chipForegroundCache, color, key, () => {
+        const visualState = color?.visualState ?? color;
+        const isBright = visualState?.useInverse ?? visualState?.isBrightSample ?? false;
+        if (!isBright)
+            return null;
+
+        const raw = extractSampleColor(color);
+        const baseTint = getAcrylicChipTint(color, isFocused);
+        const minContrast = PROMPT_PILL_VISIBILITY_APCA + (isFocused ? 6 : 0);
+        return ensurePillVisibility(raw, baseTint, { minContrast });
+    });
+}
+
+export function getAdaptiveWackPillBackground(color, options = {}) {
+    const tint = resolveAdaptiveWackPillTint(color, options);
+    if (!tint)
+        return null;
+    return `rgba(${tint.r}, ${tint.g}, ${tint.b}, ${tint.alpha.toFixed(3)})`;
 }
 
 /**
@@ -846,11 +996,14 @@ export function resolveWackPromptForegroundPalette(color, options = {}) {
     const key = `wack|${isFocused ? 1 : 0}`;
     return getCachedForegroundPalette(_chipForegroundCache, color, key, () => {
         const raw = extractSampleColor(color);
-        const surface = blendOverOpaque(
-            raw,
-            { r: 236, g: 236, b: 236 },
-            isFocused ? 0.18 : 0.12
-        );
+        const adaptiveTint = resolveAdaptiveWackPillTint(color, { isFocused });
+        const surface = adaptiveTint
+            ? composePillSurface(raw, adaptiveTint)
+            : blendOverOpaque(
+                raw,
+                { r: 236, g: 236, b: 236 },
+                isFocused ? 0.18 : 0.12
+            );
         return resolveForegroundPaletteFromBackgrounds([surface]);
     });
 }
