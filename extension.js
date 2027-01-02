@@ -131,15 +131,10 @@ export default class WackLockscreenClockExtension extends Extension {
         this._themeManager.applyUserTheme();
 
         this._dialog = dialog;
-        this._stageCaptureId = 0;
         this._consumedRestKeys = new Set();
         // GNOME 46 and 51 can remove the dialog before disable() runs, so teardown must not touch its actors.
         this._dialogUnavailable = false;
         dialog.connectObject('destroy', () => {
-            if (this._stageCaptureId) {
-                global.stage.disconnect(this._stageCaptureId);
-                this._stageCaptureId = 0;
-            }
             this._consumedRestKeys.clear();
             this._dialogUnavailable = true;
             this._wallpaperUpdateSeq = (this._wallpaperUpdateSeq ?? 0) + 1;
@@ -272,12 +267,16 @@ export default class WackLockscreenClockExtension extends Extension {
 
         // GNOME 51 dispatches key presses through a Clutter.KeyController on
         // the dialog before its key-press-event signal fires. Catch rest-state
-        // shortcuts in the capture phase so Shift+N/Space never leak into the
-        // password entry and Escape-to-sleep runs before GNOME opens the
-        // prompt. Older shells keep using the bubble handler above.
+        // shortcuts in the capture phase on the dialog itself: the lock screen
+        // modal grab is rooted at Main.uiGroup, so the stage is not part of
+        // Clutter 51's event chain and its captured-event never fires. Dialog
+        // capture runs before the dialog's own KeyController action, keeping
+        // Shift+N/Space out of the password entry and making Escape-to-sleep
+        // run before GNOME opens the prompt. Older shells keep using the
+        // bubble handler above.
         if (dialog._keyController) {
-            this._stageCaptureId = global.stage.connect('captured-event',
-                (_actor, event) => this._onStageCapturedEvent(event));
+            dialog.connectObject('captured-event',
+                (_actor, event) => this._onDialogCapturedEvent(event), this);
         }
 
         this._applyPromptModeLayout();
@@ -325,21 +324,6 @@ export default class WackLockscreenClockExtension extends Extension {
         return true;
     }
 
-    _eventTargetsDialog(event) {
-        const dialog = this._dialog;
-        const source = event.get_source();
-        if (!dialog || !source)
-            return false;
-
-        let actor = source;
-        while (actor) {
-            if (actor === dialog)
-                return true;
-            actor = actor.get_parent ? actor.get_parent() : null;
-        }
-        return false;
-    }
-
     _handleRestKeyAction(keysym, state, consumeSpace = false) {
         if (keysym === Clutter.KEY_Escape && this._escToSleep) {
             if (this._lockscreenMode === 'cupertino' && this._cupertinoAlwaysShowUser) {
@@ -380,7 +364,7 @@ export default class WackLockscreenClockExtension extends Extension {
         return false;
     }
 
-    _onStageCapturedEvent(event) {
+    _onDialogCapturedEvent(event) {
         if (!this._isActive || this._dialogUnavailable || !this._dialog)
             return Clutter.EVENT_PROPAGATE;
 
@@ -389,12 +373,9 @@ export default class WackLockscreenClockExtension extends Extension {
             eventType !== Clutter.EventType.KEY_RELEASE)
             return Clutter.EVENT_PROPAGATE;
 
-        if (!this._eventTargetsDialog(event))
-            return Clutter.EVENT_PROPAGATE;
-
-        const keysym = event.get_key_symbol();
+        const keyCode = event.get_key_code();
         if (eventType === Clutter.EventType.KEY_RELEASE) {
-            if (this._consumedRestKeys.delete(keysym))
+            if (this._consumedRestKeys.delete(keyCode))
                 return Clutter.EVENT_STOP;
             return Clutter.EVENT_PROPAGATE;
         }
@@ -402,10 +383,14 @@ export default class WackLockscreenClockExtension extends Extension {
         if (!this._isRestState())
             return Clutter.EVENT_PROPAGATE;
 
-        if (!this._handleRestKeyAction(keysym, event.get_state(), true))
+        // Swallow auto-repeat events without re-triggering the shortcut.
+        if (this._consumedRestKeys.has(keyCode))
+            return Clutter.EVENT_STOP;
+
+        if (!this._handleRestKeyAction(event.get_key_symbol(), event.get_state(), true))
             return Clutter.EVENT_PROPAGATE;
 
-        this._consumedRestKeys.add(keysym);
+        this._consumedRestKeys.add(keyCode);
         return Clutter.EVENT_STOP;
     }
 
@@ -554,7 +539,6 @@ export default class WackLockscreenClockExtension extends Extension {
             'changed::clock-format', syncClockOptions,
             'changed::clock-tint', syncClockOptions,
             'changed::status-corner', syncStatusCorner,
-            'changed::password-indicators', () => this._unlockDialogController?.syncPasswordIndicators(),
             this
         );
     }
@@ -1055,10 +1039,6 @@ export default class WackLockscreenClockExtension extends Extension {
         this._isActive = false;
         this._wallpaperUpdateSeq = (this._wallpaperUpdateSeq ?? 0) + 1;
 
-        if (this._stageCaptureId) {
-            global.stage.disconnect(this._stageCaptureId);
-            this._stageCaptureId = 0;
-        }
         if (this._consumedRestKeys)
             this._consumedRestKeys.clear();
 

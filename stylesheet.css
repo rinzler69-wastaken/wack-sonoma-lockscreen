@@ -130,34 +130,6 @@
     box-shadow: inset 0 0 0px 99px rgba(255, 255, 255, 0.175);
 }
 
-/* Caps Lock icon + keyboard layout badge inside the password field */
-.wack-password-indicators {
-    spacing: 6px;
-    padding-left: 4px;
-}
-
-/* GNOME 51 lockscreen: keep the indicator compact so the placeholder does not
-   jump far when Caps Lock / layout badges appear. Scoped to .unlock-dialog so
-   GDM keeps its existing styling. */
-.unlock-dialog .wack-password-indicators.wack-compact-indicators {
-    spacing: 2px;
-    padding-left: 0;
-}
-
-.wack-caps-lock-icon {
-    icon-size: 14px;
-    color: rgba(255, 255, 255, 0.85);
-}
-
-.wack-input-source-badge {
-    font-size: 10px;
-    font-weight: bold;
-    color: rgba(255, 255, 255, 0.75);
-    border-radius: 4px;
-    border: 1px solid rgba(255, 255, 255, 0.45);
-    padding: 0 3px;
-}
-
 /* Sonoma status corner: flat, airy top-right indicators (Cupertino mode).
    unlock-screen = lockscreen, login-screen = GDM DLC. */
 #panel.unlock-screen.wack-status-corner .panel-button,
@@ -477,10 +449,6 @@
    scoped to .unlock-dialog so GDM keeps its existing warning placement. */
 .unlock-dialog .wack-cupertino-prompt .caps-lock-warning-label {
     margin-top: 10px !important;
-}
-
-.unlock-dialog .wack-cupertino-prompt .caps-lock-warning-label.wack-caps-warning-hidden {
-    margin-top: 0 !important;
 }
 
 .unlock-dialog .login-dialog-message,

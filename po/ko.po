@@ -66,12 +66,6 @@ msgstr "설정"
 msgid "General"
 msgstr "일반"
 
-msgid "Password Field Indicators"
-msgstr "비밀번호 입력란 표시"
-
-msgid "Show Caps Lock and keyboard layout icons inside the password field."
-msgstr "비밀번호 입력란 안에 Caps Lock 및 키보드 레이아웃 아이콘을 표시합니다."
-
 msgid "Cursor Blinking"
 msgstr "커서 깜빡임"
 

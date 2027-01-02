@@ -50,27 +50,21 @@ const PREVIEW_CARD_CSS = `
     padding: 0;
     box-shadow: none;
 }
-.wack-preview-prompt-white .wack-preview-avatar {
-    background-color: rgba(255, 255, 255, 0.24);
-    border: 1px solid rgba(255, 255, 255, 0.62);
-}
+.wack-preview-prompt-white .wack-preview-avatar,
 .wack-preview-prompt-white .wack-preview-pill {
-    background-color: rgba(255, 255, 255, 0.20);
-    border: 1px solid rgba(255, 255, 255, 0.62);
+    background-color: transparent;
+    border: 1px solid #ffffff;
 }
 .wack-preview-prompt-white .wack-preview-pill-eye {
-    color: rgba(255, 255, 255, 0.92);
+    color: #ffffff;
 }
-.wack-preview-prompt-black .wack-preview-avatar {
-    background-color: rgba(0, 0, 0, 0.22);
-    border: 1px solid rgba(0, 0, 0, 0.62);
-}
+.wack-preview-prompt-black .wack-preview-avatar,
 .wack-preview-prompt-black .wack-preview-pill {
-    background-color: rgba(0, 0, 0, 0.18);
-    border: 1px solid rgba(0, 0, 0, 0.62);
+    background-color: transparent;
+    border: 1px solid #000000;
 }
 .wack-preview-prompt-black .wack-preview-pill-eye {
-    color: rgba(0, 0, 0, 0.92);
+    color: #000000;
 }
 `;
 

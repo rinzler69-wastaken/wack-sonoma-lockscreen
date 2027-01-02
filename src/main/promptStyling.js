@@ -205,8 +205,6 @@ export class PromptStyling {
             this._unbindPromptUserWell();
             this._restorePromptHintForeground(entry);
             this._lastPromptPalette = null;
-            if (authPrompt?._wackIndicators?.setForegroundStyle)
-                authPrompt._wackIndicators.setForegroundStyle(null);
             if (authPrompt?._wackPasswordEye?.setForegroundPalette)
                 authPrompt._wackPasswordEye.setForegroundPalette(null);
 
@@ -420,8 +418,6 @@ export class PromptStyling {
         this._applyPromptHintForeground(entry, chipPalette);
 
         const authPrompt = this._getAuthPrompt();
-        if (authPrompt?._wackIndicators?.setForegroundStyle)
-            authPrompt._wackIndicators.setForegroundStyle(chipPalette);
         if (authPrompt?._wackPasswordEye?.setForegroundPalette)
             authPrompt._wackPasswordEye.setForegroundPalette(chipPalette);
 

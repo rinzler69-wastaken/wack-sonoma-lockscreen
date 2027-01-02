@@ -66,12 +66,6 @@ msgstr "Configuration"
 msgid "General"
 msgstr "Général"
 
-msgid "Password Field Indicators"
-msgstr "Indicateurs du champ de mot de passe"
-
-msgid "Show Caps Lock and keyboard layout icons inside the password field."
-msgstr "Affiche les icônes de Verr. Maj. et de disposition du clavier dans le champ du mot de passe."
-
 msgid "Cursor Blinking"
 msgstr "Clignotement du curseur"
 

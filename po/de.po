@@ -66,12 +66,6 @@ msgstr "Konfiguration"
 msgid "General"
 msgstr "Allgemein"
 
-msgid "Password Field Indicators"
-msgstr "Symbole im Passwortfeld"
-
-msgid "Show Caps Lock and keyboard layout icons inside the password field."
-msgstr "Zeigt Feststelltasten- und Tastaturlayout-Symbole im Passwortfeld an."
-
 msgid "Cursor Blinking"
 msgstr "Blinkender Cursor"
 

@@ -66,12 +66,6 @@ msgstr "配置"
 msgid "General"
 msgstr "通用"
 
-msgid "Password Field Indicators"
-msgstr "密码输入框指示器"
-
-msgid "Show Caps Lock and keyboard layout icons inside the password field."
-msgstr "在密码框内显示大写锁定和键盘布局图标。"
-
 msgid "Cursor Blinking"
 msgstr "光标闪烁"
 

@@ -14,7 +14,7 @@ import {
 import { UnlockSequenceState } from './unlockState.js';
 import { applyClockAnimation, applyPromptAnimation } from './anims.js';
 import { _setActorVisible } from './mainUtils.js';
-import { PasswordIndicators, connectFailureShake, syncPasswordEye, destroyPasswordEye } from './passwordField.js';
+import { connectFailureShake, syncPasswordEye, destroyPasswordEye } from './passwordField.js';
 import { createKawaseBlurEffect, KawaseBlurEffect } from './kawaseBlurEffect.js';
 import { isLiveLockscreenVideoActive } from './liveLockscreenHelper.js';
 import { _setShellMain } from './liveLockscreenHelper.js';
@@ -390,7 +390,6 @@ export class UnlockDialogController {
 
         connectFailureShake(authPrompt, this,
             () => this._extension._lockscreenMode === 'cupertino');
-        this.syncPasswordIndicators(authPrompt);
         syncPasswordEye(authPrompt, this._extension._lockscreenMode === 'cupertino');
         const palette = this._extension._promptStyling?._lastPromptPalette;
         if (palette && authPrompt._wackPasswordEye?.setForegroundPalette)
@@ -402,34 +401,6 @@ export class UnlockDialogController {
             }
             if (this._extension._promptStyling)
                 this._extension._promptStyling.updatePromptMessageStyle();
-        }
-    }
-
-    syncPasswordIndicators(authPrompt = null) {
-        const dialog = this._extension._dialog;
-        if (authPrompt === null) {
-            if (dialog) {
-                authPrompt = dialog._authPrompt;
-                if (!authPrompt && dialog._promptBox)
-                    authPrompt = dialog._promptBox._authPrompt;
-            }
-        }
-        if (!authPrompt)
-            return;
-
-        const enabled = this._extension._settings
-            ? this._extension._settings.get_boolean('password-indicators')
-            : false;
-        if (enabled && !authPrompt._wackIndicators) {
-            authPrompt._wackIndicators = new PasswordIndicators(authPrompt, {
-                compactShift: Boolean(authPrompt._entryArea),
-            });
-            const palette = this._extension._promptStyling?._lastPromptPalette;
-            if (palette)
-                authPrompt._wackIndicators.setForegroundStyle(palette);
-        } else if (!enabled && authPrompt._wackIndicators) {
-            authPrompt._wackIndicators.destroy();
-            delete authPrompt._wackIndicators;
         }
     }
 
@@ -780,10 +751,6 @@ export class UnlockDialogController {
         }
         if (authPrompt && authPrompt._userVerifier)
             authPrompt._userVerifier.disconnectObject(this);
-        if (authPrompt && authPrompt._wackIndicators) {
-            authPrompt._wackIndicators.destroy();
-            delete authPrompt._wackIndicators;
-        }
         if (authPrompt)
             destroyPasswordEye(authPrompt);
 

@@ -207,7 +207,6 @@ export class CrossSessionManager {
             'changed::clock-weight', save,
             'changed::clock-tint', save,
             'changed::status-corner', save,
-            'changed::password-indicators', save,
         ];
         if (this._settings.settings_schema.has_key('cupertino-system-actions'))
             settingsSignals.push('changed::cupertino-system-actions', save);
@@ -663,7 +662,6 @@ export class CrossSessionManager {
             clockWeight: this._settings ? this._settings.get_string('clock-weight') : 'semibold',
             clockTint: this._settings ? this._settings.get_boolean('clock-tint') : false,
             statusCorner: this._settings ? this._settings.get_boolean('status-corner') : true,
-            passwordIndicators: this._settings ? this._settings.get_boolean('password-indicators') : true,
             systemActions: (this._settings && this._settings.settings_schema.has_key('cupertino-system-actions'))
                 ? this._settings.get_boolean('cupertino-system-actions')
                 : true,

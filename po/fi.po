@@ -66,12 +66,6 @@ msgstr "Asetukset"
 msgid "General"
 msgstr "Yleiset"
 
-msgid "Password Field Indicators"
-msgstr "Salasanakentän ilmaisimet"
-
-msgid "Show Caps Lock and keyboard layout icons inside the password field."
-msgstr "Näytä Caps Lock- ja näppäimistöasettelukuvakkeet salasanakentässä."
-
 msgid "Cursor Blinking"
 msgstr "Kohdistimen vilkkuminen"
 

@@ -146,11 +146,6 @@
       <summary>Sonoma-style status corner</summary>
       <description>Restyle the top-right status icons (battery, network, input source) on the lockscreen in Cupertino mode.</description>
     </key>
-    <key name="password-indicators" type="b">
-      <default>true</default>
-      <summary>Password field indicators</summary>
-      <description>Show Caps Lock and keyboard layout indicators inside the password field instead of the Caps Lock text warning.</description>
-    </key>
     <key name="cupertino-system-actions" type="b">
       <default>true</default>
       <summary>Cupertino System Actions</summary>
