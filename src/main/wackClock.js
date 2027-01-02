@@ -9,7 +9,11 @@ import Gettext from 'gettext';
 import { HINT_TIMEOUT, CROSSFADE_TIME, getPrettyDate } from './constants.js';
 import { getClockWeight } from './clockWeights.js';
 import { VERTICAL_BOX, getClutterBackend } from './mainUtils.js';
-import { resolveClockForegroundPalette, getHintTextStyle } from './colorUtils.js';
+import {
+    resolveClockForegroundPalette,
+    resolveBackdropForegroundPalette,
+    getHintTextStyle,
+} from './colorUtils.js';
 import { createKawaseBlurEffect } from './kawaseBlurEffect.js';
 
 const shellGettext = Gettext.domain('gnome-shell').gettext.bind(Gettext.domain('gnome-shell'));
@@ -48,6 +52,7 @@ export const WackClock = GObject.registerClass(
             this._dateBlurEffect = null;
             this._blurEnabled = true;
             this._blurLive = false;
+            this._destroyed = false;
 
             this._hint = new St.Label({
                 style_class: 'unlock-dialog-clock-hint',
@@ -84,12 +89,18 @@ export const WackClock = GObject.registerClass(
             // Show the hint only after a period of user inactivity
             this._idleMonitor = global.backend.get_core_idle_monitor();
             this._idleWatchId = this._idleMonitor.add_idle_watch(HINT_TIMEOUT * 1000, () => {
-                this._hint.ease({ opacity: 255, duration: CROSSFADE_TIME });
+                if (!this._destroyed && this._hint && this._hint.get_stage())
+                    this._hint.ease({ opacity: 255, duration: CROSSFADE_TIME });
             });
 
             // Periodically refresh the date string
             this._dateTimeoutId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 60,
-                () => { this._updateDate(); return GLib.SOURCE_CONTINUE; });
+                () => {
+                    if (this._destroyed)
+                        return GLib.SOURCE_CONTINUE;
+                    this._updateDate();
+                    return GLib.SOURCE_CONTINUE;
+                });
 
             this._dateStyle = 'full';
 
@@ -155,6 +166,14 @@ export const WackClock = GObject.registerClass(
         }
 
         /**
+         * Compatibility with GNOME 51's UnlockDialog._selectAuthMechanism(),
+         * which calls this on the dialog clock whenever auth mechanisms change.
+         * WACK keeps its own hint text, so only accept the notification.
+         * @param {string|null} _hint
+         */
+        selectAuthHint(_hint) {}
+
+        /**
          * Standardizes the unlock hint text for desktop and touch devices.
          */
         _updateHint() {
@@ -176,8 +195,10 @@ export const WackClock = GObject.registerClass(
             this._promptColor = promptColor;
             this._clockSample = clockSample;
             this._applyTextStyle();
-            if (this._hint)
-                this._hint.set_style(getHintTextStyle(promptColor, alpha));
+            if (this._hint) {
+                const palette = promptColor ? resolveBackdropForegroundPalette(promptColor) : null;
+                this._hint.set_style(getHintTextStyle(promptColor, alpha, palette));
+            }
         }
 
         _getClockSample() {
@@ -315,6 +336,11 @@ export const WackClock = GObject.registerClass(
          * Clean up timers, monitors, and signal handlers.
          */
         destroy() {
+            if (this._destroyed)
+                return;
+            this._destroyed = true;
+            if (this._hint)
+                this._hint.remove_all_transitions();
             if (this._timeBlurEffect) {
                 if (this._time)
                     this._time.remove_effect(this._timeBlurEffect);

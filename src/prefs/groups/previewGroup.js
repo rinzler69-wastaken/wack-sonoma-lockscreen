@@ -43,44 +43,36 @@ const PREVIEW_CARD_CSS = `
     border-radius: 12px;
 }
 .wack-preview-avatar {
-    background-color: rgba(236, 236, 236, 0.32);
-    border: 2px solid rgba(255, 255, 255, 0.18);
     border-radius: 9999px;
-}
-.wack-preview-user {
-    color: rgba(255, 255, 255, 0.92);
-    font-size: 11px;
-    font-weight: 600;
 }
 .wack-preview-pill {
-    background-color: rgba(236, 236, 236, 0.18);
-    border: 1px solid rgba(255, 255, 255, 0.08);
     border-radius: 9999px;
-    padding: 0 9px;
-    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.07);
+    padding: 0;
+    box-shadow: none;
 }
-.wack-preview-pill-eye {
-    color: rgba(255, 255, 255, 0.78);
+.wack-preview-prompt-white .wack-preview-avatar {
+    background-color: rgba(255, 255, 255, 0.24);
+    border: 1px solid rgba(255, 255, 255, 0.62);
+}
+.wack-preview-prompt-white .wack-preview-pill {
+    background-color: rgba(255, 255, 255, 0.20);
+    border: 1px solid rgba(255, 255, 255, 0.62);
+}
+.wack-preview-prompt-white .wack-preview-pill-eye {
+    color: rgba(255, 255, 255, 0.92);
+}
+.wack-preview-prompt-black .wack-preview-avatar {
+    background-color: rgba(0, 0, 0, 0.22);
+    border: 1px solid rgba(0, 0, 0, 0.62);
+}
+.wack-preview-prompt-black .wack-preview-pill {
+    background-color: rgba(0, 0, 0, 0.18);
+    border: 1px solid rgba(0, 0, 0, 0.62);
+}
+.wack-preview-prompt-black .wack-preview-pill-eye {
+    color: rgba(0, 0, 0, 0.92);
 }
 `;
-
-function getPreviewUserName() {
-    try {
-        const realName = GLib.get_real_name?.();
-        if (realName && realName.trim())
-            return realName.trim();
-    } catch (_) {
-        // Fall through to the login name.
-    }
-    try {
-        const userName = GLib.get_user_name?.();
-        if (userName && userName.trim())
-            return userName.trim();
-    } catch (_) {
-        // Fall through to the generic label.
-    }
-    return 'User';
-}
 
 function getPrimaryMonitorConnectorFromMutter() {
     try {
@@ -222,42 +214,33 @@ export function buildPreviewGroup(settings, _, settingsSignalIds = [], cleanupCa
     textBox.append(timeLabel);
     overlay.add_overlay(textBox);
 
-    // Cupertino-only prompt preview: compact user identity + frosted password
-    // pill. Legacy mode keeps the wallpaper/clock-only preview.
-    const userName = getPreviewUserName();
+    // Cupertino-only preview: just the avatar circle and password pill,
+    // monochrome and adaptive to the wallpaper polarity. Legacy mode keeps the
+    // wallpaper/clock-only preview.
     const cupertinoBox = new Gtk.Box({
         orientation: Gtk.Orientation.VERTICAL,
         halign: Gtk.Align.CENTER,
         valign: Gtk.Align.END,
-        spacing: 4,
-        margin_bottom: 10,
+        spacing: 2,
+        margin_bottom: 5,
+        css_classes: ['wack-preview-prompt-white'],
         can_target: false,
     });
 
-    // Empty shape only: the preview should suggest the avatar without text.
     const avatar = new Gtk.Box({
-        width_request: 32,
-        height_request: 32,
+        width_request: 16,
+        height_request: 16,
         halign: Gtk.Align.CENTER,
         valign: Gtk.Align.CENTER,
         css_classes: ['wack-preview-avatar'],
         can_target: false,
     });
 
-    const userLabel = new Gtk.Label({
-        label: userName,
-        halign: Gtk.Align.CENTER,
-        max_width_chars: 24,
-        ellipsize: Pango.EllipsizeMode.END,
-        css_classes: ['wack-preview-user'],
-        can_target: false,
-    });
-
     const passwordPill = new Gtk.Box({
         orientation: Gtk.Orientation.HORIZONTAL,
-        width_request: 176,
-        height_request: 26,
-        spacing: 6,
+        width_request: 84,
+        height_request: 14,
+        spacing: 0,
         halign: Gtk.Align.CENTER,
         css_classes: ['wack-preview-pill'],
         can_target: false,
@@ -265,17 +248,17 @@ export function buildPreviewGroup(settings, _, settingsSignalIds = [], cleanupCa
 
     const eyeIcon = new Gtk.Image({
         icon_name: 'view-reveal-symbolic',
-        pixel_size: 11,
+        pixel_size: 8,
         hexpand: true,
         halign: Gtk.Align.END,
         valign: Gtk.Align.CENTER,
+        margin_end: 3,
         css_classes: ['wack-preview-pill-eye'],
         can_target: false,
     });
 
     passwordPill.append(eyeIcon);
     cupertinoBox.append(avatar);
-    cupertinoBox.append(userLabel);
     cupertinoBox.append(passwordPill);
     overlay.add_overlay(cupertinoBox);
 
@@ -339,6 +322,14 @@ export function buildPreviewGroup(settings, _, settingsSignalIds = [], cleanupCa
         const timeText = formatClockTime(now, clockFormat);
 
         const palette = resolveClockForegroundPalette(previewSample, { tinted });
+
+        cupertinoBox.remove_css_class('wack-preview-prompt-white');
+        cupertinoBox.remove_css_class('wack-preview-prompt-black');
+        cupertinoBox.add_css_class(
+            palette.useDarkForeground
+                ? 'wack-preview-prompt-black'
+                : 'wack-preview-prompt-white'
+        );
 
         dateLabel.set_text(dateText);
         dateLabel.set_attributes(makeTextAttributes(

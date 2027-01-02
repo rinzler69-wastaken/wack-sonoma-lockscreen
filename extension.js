@@ -131,10 +131,43 @@ export default class WackLockscreenClockExtension extends Extension {
         this._themeManager.applyUserTheme();
 
         this._dialog = dialog;
+        this._stageCaptureId = 0;
+        this._consumedRestKeys = new Set();
         // GNOME 46 and 51 can remove the dialog before disable() runs, so teardown must not touch its actors.
         this._dialogUnavailable = false;
         dialog.connectObject('destroy', () => {
+            if (this._stageCaptureId) {
+                global.stage.disconnect(this._stageCaptureId);
+                this._stageCaptureId = 0;
+            }
+            this._consumedRestKeys.clear();
             this._dialogUnavailable = true;
+            this._wallpaperUpdateSeq = (this._wallpaperUpdateSeq ?? 0) + 1;
+            this._stopSlideClock();
+            this._clearIdleSources();
+            if (this._monitorsChangedTimeoutId) {
+                GLib.source_remove(this._monitorsChangedTimeoutId);
+                this._monitorsChangedTimeoutId = 0;
+            }
+            this._dialog = null;
+            this._promptActor = null;
+            this._mainBox = null;
+            this._originalClock = null;
+            this._origLayout = null;
+            if (this._promptStyling)
+                this._promptStyling.onDialogDestroyed();
+            if (this._cupertinoPromptManager)
+                this._cupertinoPromptManager.onDialogDestroyed();
+            if (this._unlockDialogController)
+                this._unlockDialogController.onDialogDestroyed();
+            if (this._avatarManager)
+                this._avatarManager.onDialogDestroyed();
+            if (this._notifManager)
+                this._notifManager.onDialogDestroyed();
+            if (this._wallpaperManager)
+                this._wallpaperManager.onDialogDestroyed();
+            if (this._messageManager)
+                this._messageManager.onDialogDestroyed();
         }, this);
         this._originalClock = dialog._clock;
         this._injectionManager = new InjectionManager();
@@ -153,10 +186,12 @@ export default class WackLockscreenClockExtension extends Extension {
         if (Main.screenShield) {
             Main.screenShield.connectObject('active-changed', () => {
                 if (Main.screenShield.active) {
-                    this._updateCustomWallpaperOverlay();
-                    this._updateClockAlphaAndPromptColor();
-                    if (this._unlockDialogController)
-                        this._unlockDialogController.syncLiveBlur(this._dialog);
+                    if (!this._dialogUnavailable && this._dialog) {
+                        this._updateCustomWallpaperOverlay();
+                        this._updateClockAlphaAndPromptColor();
+                        if (this._unlockDialogController)
+                            this._unlockDialogController.syncLiveBlur(this._dialog);
+                    }
                 } else {
                     this._stopSlideClock();
                 }
@@ -164,7 +199,7 @@ export default class WackLockscreenClockExtension extends Extension {
 
             if (Main.screenShield._loginManager) {
                 Main.screenShield._loginManager.connectObject('prepare-for-sleep', (_lm, aboutToSuspend) => {
-                    if (!aboutToSuspend) {
+                    if (!aboutToSuspend && !this._dialogUnavailable && this._dialog) {
                         _log('[WACK/Extension] Resumed from sleep/hibernate, refreshing dynamic wallpaper vibrancy');
                         this._updateCustomWallpaperOverlay();
                         this._updateClockAlphaAndPromptColor();
@@ -230,45 +265,20 @@ export default class WackLockscreenClockExtension extends Extension {
         // Input handling
         dialog.connectObject('key-press-event', (actor, event) => {
             const keysym = event.get_key_symbol();
-
-            if (keysym === Clutter.KEY_Escape && !this._promptActive) {
-                if (this._escToSleep) {
-                    if (this._lockscreenMode === 'cupertino' && this._cupertinoAlwaysShowUser) {
-                        if (this._cupertinoShowNotifsOverride) {
-                            this._cupertinoShowNotifsOverride = false;
-                            this._updateCupertinoRestState(true);
-                            return Clutter.EVENT_STOP;
-                        }
-                    }
-                    if (Main.screenShield._loginManager) {
-                        if (this._isSleepInhibited()) {
-                            this._showInhibitHint(this.gettext('Sleep prevented by an active process'));
-                        } else {
-                            if (Main.screenShield._loginManager.suspend)
-                                Main.screenShield._loginManager.suspend();
-                            else
-                                SystemActions.getDefault().activateSuspend();
-                        }
-                        return Clutter.EVENT_STOP;
-                    }
-                }
-            }
-
-            if (this._lockscreenMode === 'cupertino' && this._cupertinoAlwaysShowUser && !this._promptActive) {
-                const state = event.get_state();
-                const shiftPressed = (state & Clutter.ModifierType.SHIFT_MASK) !== 0;
-
-                if (shiftPressed && (keysym === Clutter.KEY_N || keysym === Clutter.KEY_n)) {
-                    if (this._notifManager.getNativeNotifCount() > 0 || this._cupertinoShowNotifsOverride) {
-                        this._cupertinoPromptManager.hintIsToggle = false;
-                        this._cupertinoShowNotifsOverride = !this._cupertinoShowNotifsOverride;
-                        this._updateCupertinoRestState(true);
-                    }
-                    return Clutter.EVENT_STOP;
-                }
-            }
+            if (!this._promptActive && this._handleRestKeyAction(keysym, event.get_state(), false))
+                return Clutter.EVENT_STOP;
             return Clutter.EVENT_PROPAGATE;
         }, this);
+
+        // GNOME 51 dispatches key presses through a Clutter.KeyController on
+        // the dialog before its key-press-event signal fires. Catch rest-state
+        // shortcuts in the capture phase so Shift+N/Space never leak into the
+        // password entry and Escape-to-sleep runs before GNOME opens the
+        // prompt. Older shells keep using the bubble handler above.
+        if (dialog._keyController) {
+            this._stageCaptureId = global.stage.connect('captured-event',
+                (_actor, event) => this._onStageCapturedEvent(event));
+        }
 
         this._applyPromptModeLayout();
 
@@ -288,7 +298,7 @@ export default class WackLockscreenClockExtension extends Extension {
             }
             this._monitorsChangedTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 250, () => {
                 this._monitorsChangedTimeoutId = 0;
-                if (!this._isActive)
+                if (!this._isActive || this._dialogUnavailable || !this._dialog)
                     return GLib.SOURCE_REMOVE;
 
                 this._wallpaperManager?.teardown();
@@ -297,6 +307,106 @@ export default class WackLockscreenClockExtension extends Extension {
                 return GLib.SOURCE_REMOVE;
             });
         }, this);
+    }
+
+    _isRestState() {
+        const dialog = this._dialog;
+        if (!dialog || this._dialogUnavailable)
+            return false;
+        if (this._promptActive)
+            return false;
+
+        const promptBox = dialog._promptBox;
+        if (promptBox && promptBox.visible)
+            return false;
+        if (dialog._activePage && promptBox && dialog._activePage === promptBox)
+            return false;
+
+        return true;
+    }
+
+    _eventTargetsDialog(event) {
+        const dialog = this._dialog;
+        const source = event.get_source();
+        if (!dialog || !source)
+            return false;
+
+        let actor = source;
+        while (actor) {
+            if (actor === dialog)
+                return true;
+            actor = actor.get_parent ? actor.get_parent() : null;
+        }
+        return false;
+    }
+
+    _handleRestKeyAction(keysym, state, consumeSpace = false) {
+        if (keysym === Clutter.KEY_Escape && this._escToSleep) {
+            if (this._lockscreenMode === 'cupertino' && this._cupertinoAlwaysShowUser) {
+                if (this._cupertinoShowNotifsOverride) {
+                    this._cupertinoShowNotifsOverride = false;
+                    this._updateCupertinoRestState(true);
+                    return true;
+                }
+            }
+            if (Main.screenShield._loginManager) {
+                if (this._isSleepInhibited()) {
+                    this._showInhibitHint(this.gettext('Sleep prevented by an active process'));
+                } else {
+                    if (Main.screenShield._loginManager.suspend)
+                        Main.screenShield._loginManager.suspend();
+                    else
+                        SystemActions.getDefault().activateSuspend();
+                }
+                return true;
+            }
+        }
+
+        if (this._lockscreenMode === 'cupertino' && this._cupertinoAlwaysShowUser) {
+            const shiftPressed = (state & Clutter.ModifierType.SHIFT_MASK) !== 0;
+            if (shiftPressed && (keysym === Clutter.KEY_N || keysym === Clutter.KEY_n)) {
+                if (this._notifManager.getNativeNotifCount() > 0 || this._cupertinoShowNotifsOverride) {
+                    this._cupertinoPromptManager.hintIsToggle = false;
+                    this._cupertinoShowNotifsOverride = !this._cupertinoShowNotifsOverride;
+                    this._updateCupertinoRestState(true);
+                }
+                return true;
+            }
+        }
+
+        if (consumeSpace && (keysym === Clutter.KEY_space || keysym === Clutter.KEY_KP_Space))
+            return true;
+
+        return false;
+    }
+
+    _onStageCapturedEvent(event) {
+        if (!this._isActive || this._dialogUnavailable || !this._dialog)
+            return Clutter.EVENT_PROPAGATE;
+
+        const eventType = event.type();
+        if (eventType !== Clutter.EventType.KEY_PRESS &&
+            eventType !== Clutter.EventType.KEY_RELEASE)
+            return Clutter.EVENT_PROPAGATE;
+
+        if (!this._eventTargetsDialog(event))
+            return Clutter.EVENT_PROPAGATE;
+
+        const keysym = event.get_key_symbol();
+        if (eventType === Clutter.EventType.KEY_RELEASE) {
+            if (this._consumedRestKeys.delete(keysym))
+                return Clutter.EVENT_STOP;
+            return Clutter.EVENT_PROPAGATE;
+        }
+
+        if (!this._isRestState())
+            return Clutter.EVENT_PROPAGATE;
+
+        if (!this._handleRestKeyAction(keysym, event.get_state(), true))
+            return Clutter.EVENT_PROPAGATE;
+
+        this._consumedRestKeys.add(keysym);
+        return Clutter.EVENT_STOP;
     }
 
     _loadSettings() {
@@ -415,11 +525,11 @@ export default class WackLockscreenClockExtension extends Extension {
         // crossfade is timer-driven, so it has to be gated explicitly.
         St.Settings.get().connectObject('notify::enable-animations', syncCupertinoUnlockFade, this);
 
-        this._wackShellStateChangedId = Main.extensionManager.connect('extension-state-changed', (_obj, ext) => {
+        Main.extensionManager.connectObject('extension-state-changed', (_obj, ext) => {
             if (ext.uuid === 'wack-shell@rinzler69-wastaken.github.com') {
                 syncCupertinoUnlockFade();
             }
-        });
+        }, this);
 
         this._settings.connectObject(
             'changed::clock-animation', syncClockAnimation,
@@ -454,6 +564,8 @@ export default class WackLockscreenClockExtension extends Extension {
     }
 
     async _updateClockAlphaAndPromptColor() {
+        if (!this._isActive || !this._dialog || this._dialogUnavailable)
+            return;
         const dialog = this._dialog;
         const seq = ++this._wallpaperUpdateSeq;
 
@@ -660,7 +772,8 @@ export default class WackLockscreenClockExtension extends Extension {
             inactiveWallpaperParams ? getWallpaperPromptColor(inactiveWallpaperParams) : Promise.resolve(null),
         ]);
 
-        if (seq !== this._wallpaperUpdateSeq)
+        if (seq !== this._wallpaperUpdateSeq || !this._isActive ||
+            this._dialogUnavailable || this._dialog !== dialog)
             return;
 
         const alpha = clockState?.alpha ?? 0.6;
@@ -688,6 +801,9 @@ export default class WackLockscreenClockExtension extends Extension {
             activeRestPrompt.updateAvatarVibrancy(promptColor.avatarColor);
         }
 
+        if (this._messageManager?.updateForeground)
+            this._messageManager.updateForeground(promptColor, alpha);
+
         if (a11yButton && promptColor)
             this._applyA11yButtonBackground(a11yButton, promptColor);
         if (sessionButton && promptColor)
@@ -712,10 +828,10 @@ export default class WackLockscreenClockExtension extends Extension {
         if (promptColor) {
             const entry = this._findPromptEntry(currentAuthPrompt);
             if (entry)
-                this._applyPromptEntryBackground(entry, isCupertino ? promptColor : null);
+                this._applyPromptEntryBackground(entry, promptColor);
             if (currentAuthPrompt?.cancelButton)
                 this._applyCancelButtonBackground(currentAuthPrompt.cancelButton, isCupertino ? promptColor : null);
-            if (this._promptStyling && isCupertino)
+            if (this._promptStyling)
                 this._promptStyling.updatePromptMessageStyle(promptColor, alpha);
         }
     }
@@ -728,6 +844,8 @@ export default class WackLockscreenClockExtension extends Extension {
         _log(`[WACK/Extension] Arming slide clock timer for ${Math.round(delayMs / 1000)}s`);
         this._slideClockTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, delayMs, () => {
             this._slideClockTimeoutId = 0;
+            if (!this._isActive || this._dialogUnavailable || !this._dialog)
+                return GLib.SOURCE_REMOVE;
             if (Main.screenShield && Main.screenShield.active) {
                 _log('[WACK/Extension] Slide clock timer triggered, refreshing wallpaper vibrancy');
                 this._updateCustomWallpaperOverlay();
@@ -744,9 +862,21 @@ export default class WackLockscreenClockExtension extends Extension {
         }
     }
 
+    _clearIdleSources() {
+        if (!this._idleSources)
+            return;
+        for (const id of this._idleSources)
+            GLib.source_remove(id);
+        this._idleSources.clear();
+    }
+
     _idleAdd(priority, func, binding = null) {
         let id;
         const wrapped = () => {
+            if (!this._isActive || this._dialogUnavailable) {
+                this._idleSources.delete(id);
+                return GLib.SOURCE_REMOVE;
+            }
             const result = binding ? func.call(binding) : func();
             if (result === GLib.SOURCE_REMOVE)
                 this._idleSources.delete(id);
@@ -766,21 +896,21 @@ export default class WackLockscreenClockExtension extends Extension {
             }
             this._cupertinoToPrompt = true;
             this._setupCupertinoAvatarOverride();
-            if (this._lastPromptColor) {
-                if (this._notifManager) {
-                    this._notifManager.setVibrancyInverse(this._lastPromptColor);
-                }
-                const currentAuthPrompt = this._dialog?._authPrompt ?? this._dialog?._promptBox?._authPrompt;
-                const entry = this._findPromptEntry(currentAuthPrompt);
-                if (entry && entry._wackColor !== this._lastPromptColor)
-                    this._applyPromptEntryBackground(entry, this._lastPromptColor);
-                if (currentAuthPrompt?.cancelButton && currentAuthPrompt.cancelButton._wackColor !== this._lastPromptColor)
-                    this._applyCancelButtonBackground(currentAuthPrompt.cancelButton, this._lastPromptColor);
-                if (this._promptStyling)
-                    this._promptStyling.updatePromptMessageStyle(this._lastPromptColor, this._lastClockAlpha);
-            } else {
-                this._updateClockAlphaAndPromptColor();
+        }
+        if (this._lastPromptColor) {
+            if (isCupertino && this._notifManager) {
+                this._notifManager.setVibrancyInverse(this._lastPromptColor);
             }
+            const currentAuthPrompt = this._dialog?._authPrompt ?? this._dialog?._promptBox?._authPrompt;
+            const entry = this._findPromptEntry(currentAuthPrompt);
+            if (entry && entry._wackColor !== this._lastPromptColor)
+                this._applyPromptEntryBackground(entry, this._lastPromptColor);
+            if (isCupertino && currentAuthPrompt?.cancelButton && currentAuthPrompt.cancelButton._wackColor !== this._lastPromptColor)
+                this._applyCancelButtonBackground(currentAuthPrompt.cancelButton, this._lastPromptColor);
+            if (this._promptStyling)
+                this._promptStyling.updatePromptMessageStyle(this._lastPromptColor, this._lastClockAlpha);
+        } else if (isCupertino) {
+            this._updateClockAlphaAndPromptColor();
         }
         this._startCursorBlink();
     }
@@ -855,6 +985,10 @@ export default class WackLockscreenClockExtension extends Extension {
         }
 
         if (!this._crossSessionManager) {
+            const managerFile = this.dir?.get_child('crossSessionManager.js');
+            if (!managerFile || !managerFile.query_exists(null))
+                return;
+
             import('./crossSessionManager.js').then(module => {
                 if (!this._isActive) return;
                 if (this._crossSessionManager) return;
@@ -921,6 +1055,13 @@ export default class WackLockscreenClockExtension extends Extension {
         this._isActive = false;
         this._wallpaperUpdateSeq = (this._wallpaperUpdateSeq ?? 0) + 1;
 
+        if (this._stageCaptureId) {
+            global.stage.disconnect(this._stageCaptureId);
+            this._stageCaptureId = 0;
+        }
+        if (this._consumedRestKeys)
+            this._consumedRestKeys.clear();
+
         // <GDM_EXCLUDE>
         if (this._gdmManager) {
             this._gdmManager.disable();
@@ -958,10 +1099,7 @@ export default class WackLockscreenClockExtension extends Extension {
             this._unblankManager = null;
         }
 
-        if (this._idleSources) {
-            for (const id of this._idleSources) GLib.source_remove(id);
-            this._idleSources.clear();
-        }
+        this._clearIdleSources();
 
         if (this._unlockDialogController) {
             this._unlockDialogController.uninstall(this._dialog);
@@ -1012,10 +1150,8 @@ export default class WackLockscreenClockExtension extends Extension {
             this._monitorsChangedTimeoutId = 0;
         }
 
-        if (this._wackShellStateChangedId) {
-            Main.extensionManager.disconnect(this._wackShellStateChangedId);
-            this._wackShellStateChangedId = 0;
-        }
+        if (Main.extensionManager)
+            Main.extensionManager.disconnectObject(this);
 
         if (this._settings) {
             this._settings.disconnectObject(this);

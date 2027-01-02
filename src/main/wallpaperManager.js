@@ -71,7 +71,7 @@ export class WallpaperManager {
             : [];
 
         const dialog = this._extension._dialog;
-        if (seq !== this._updateSeq || !dialog)
+        if (seq !== this._updateSeq || !dialog || this._extension._dialogUnavailable)
             return;
 
         if (!images.some(Boolean)) {
@@ -140,7 +140,8 @@ export class WallpaperManager {
         const delayMs = Math.round(Math.max(1, Math.min(3600, seconds + 0.5)) * 1000);
         this._refreshId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, delayMs, () => {
             this._refreshId = 0;
-            this.updateCustomWallpaperOverlay();
+            if (!this._extension._dialogUnavailable && this._extension._dialog)
+                this.updateCustomWallpaperOverlay();
             return GLib.SOURCE_REMOVE;
         });
     }
@@ -168,9 +169,19 @@ export class WallpaperManager {
         }
     }
 
+    onDialogDestroyed() {
+        this._updateSeq++;
+        this._stopRefresh();
+        this.customWallpaperOverlay = null;
+    }
+
     teardown() {
         this._updateSeq++;
         this._stopRefresh();
+        if (this._extension._dialogUnavailable || !this._extension._dialog) {
+            this.onDialogDestroyed();
+            return;
+        }
         this._destroyOverlay();
         const unlockCtrl = this._extension._unlockDialogController;
         if (unlockCtrl)

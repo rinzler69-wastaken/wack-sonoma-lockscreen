@@ -14,6 +14,11 @@ export const PROMPT_BRIGHT_HUE_MIN_CHROMA = 0.08;
 export const PROMPT_BRIGHT_HUE_LIGHTNESS_THRESHOLD = 0.72;
 export const PROMPT_INVERSE_ALPHA_CEILING = 0.18;
 
+// Minimum APCA separation between a bright-wallpaper prompt pill and the
+// wallpaper behind it. Below this the translucent pill reads as part of the
+// background instead of a distinct control.
+export const PROMPT_PILL_VISIBILITY_APCA = 30;
+
 // Tuning range for the dynamic password prompt box-shadow alpha.
 //   At FLOOR (0.0175): subtle shadow on very dark wallpapers.
 //   At ROOF  (0.1175): maximum shadow depth on bright wallpapers (like pink clouds).
@@ -491,9 +496,19 @@ export function getPromptShadowAlpha(visualStateOrLightness) {
     return clamp01(Math.max(PROMPT_SHADOW_FLOOR, Math.min(PROMPT_SHADOW_ROOF, shadowAlpha)));
 }
 
-export function getUserLabelStyle(visualStateOrLightness) {
+export function getUserLabelStyle(visualStateOrLightness, foregroundPalette = null, options = {}) {
+    if (foregroundPalette?.useDarkForeground) {
+        const color = foregroundPalette.primary ?? CLOCK_DARK_TEXT;
+        const shadow = foregroundPalette.shadowAlpha > 0.02
+            ? `text-shadow: 0 1px 9px rgba(${foregroundPalette.shadowColor.r}, ${foregroundPalette.shadowColor.g}, ${foregroundPalette.shadowColor.b}, ${(foregroundPalette.shadowAlpha * 0.75).toFixed(3)}) !important;`
+            : 'text-shadow: none !important;';
+        return `color: rgba(${color.r}, ${color.g}, ${color.b}, 0.94) !important; ${shadow}`;
+    }
     const shadowAlpha = getUserLabelShadowAlpha(visualStateOrLightness);
-    return `text-shadow: 0 1px 10px rgba(0, 0, 0, ${shadowAlpha.toFixed(3)}) !important;`;
+    const lightColor = options?.explicitLightColor
+        ? 'color: rgba(255, 255, 255, 0.9) !important; '
+        : '';
+    return `${lightColor}text-shadow: 0 1px 10px rgba(0, 0, 0, ${shadowAlpha.toFixed(3)}) !important;`;
 }
 
 /**
@@ -572,7 +587,14 @@ export function getHintTextColorAlpha(visualStateOrLightness, wallpaperAlpha = n
     return clamp01(Math.max(0.60, Math.min(0.95, baseAlpha)));
 }
 
-export function getHintTextStyle(visualStateOrLightness, wallpaperAlpha = null) {
+export function getHintTextStyle(visualStateOrLightness, wallpaperAlpha = null, foregroundPalette = null) {
+    if (foregroundPalette?.useDarkForeground) {
+        const color = foregroundPalette.secondary ?? CLOCK_DARK_DATE;
+        const shadow = foregroundPalette.shadowAlpha > 0.02
+            ? `text-shadow: 0 1px 7px rgba(${foregroundPalette.shadowColor.r}, ${foregroundPalette.shadowColor.g}, ${foregroundPalette.shadowColor.b}, ${(foregroundPalette.shadowAlpha * 0.75).toFixed(3)}) !important;`
+            : 'text-shadow: none !important;';
+        return `color: rgba(${color.r}, ${color.g}, ${color.b}, 0.82) !important; ${shadow}`;
+    }
     const colorAlpha = getHintTextColorAlpha(visualStateOrLightness, wallpaperAlpha);
     const shadowAlpha = getHintTextShadowAlpha(visualStateOrLightness);
     return `color: rgba(255, 255, 255, ${colorAlpha.toFixed(3)}) !important; text-shadow: 0 1px 7px rgba(0, 0, 0, ${shadowAlpha.toFixed(3)}) !important;`;
@@ -660,13 +682,348 @@ export function resolveClockForegroundPalette(sampleColor, { tinted = false } = 
     };
 }
 
-export function getAlertTextStyle(visualStateOrLightness) {
+export function getAlertTextStyle(visualStateOrLightness, foregroundPalette = null) {
+    if (foregroundPalette?.useDarkForeground) {
+        const color = foregroundPalette.warning ?? { r: 155, g: 28, b: 24 };
+        const shadow = foregroundPalette.shadowAlpha > 0.02
+            ? `text-shadow: 0 1px 7px rgba(${foregroundPalette.shadowColor.r}, ${foregroundPalette.shadowColor.g}, ${foregroundPalette.shadowColor.b}, ${(foregroundPalette.shadowAlpha * 0.75).toFixed(3)}) !important;`
+            : 'text-shadow: none !important;';
+        return `color: rgba(${color.r}, ${color.g}, ${color.b}, 0.960) !important; ${shadow}`;
+    }
     const shadowAlpha = getHintTextShadowAlpha(visualStateOrLightness);
     return `color: rgba(255, 180, 171, 0.960) !important; text-shadow: 0 1px 7px rgba(0, 0, 0, ${shadowAlpha.toFixed(3)}) !important;`;
 }
 
-export function getPromptMessageStyle(visualStateOrLightness, wallpaperAlpha = null) {
-    return getHintTextStyle(visualStateOrLightness, wallpaperAlpha);
+export function getPromptMessageStyle(visualStateOrLightness, wallpaperAlpha = null, foregroundPalette = null) {
+    return getHintTextStyle(visualStateOrLightness, wallpaperAlpha, foregroundPalette);
+}
+
+/**
+ * Resolve foreground polarity and role colors from an already-sampled
+ * background. Deliberately pure arithmetic: no pixel sampling, no Clutter
+ * objects, suitable for per-focus updates and cached by the caller helpers.
+ */
+function resolveForegroundPaletteFromBackgrounds(backgrounds) {
+    let whiteContrast = Infinity;
+    let darkContrast = Infinity;
+
+    for (const bg of backgrounds) {
+        const r = clamp255(bg?.r ?? 0);
+        const g = clamp255(bg?.g ?? 0);
+        const b = clamp255(bg?.b ?? 0);
+        whiteContrast = Math.min(whiteContrast, Math.abs(getApcaContrast(255, 255, 255, r, g, b)));
+        darkContrast = Math.min(darkContrast, Math.abs(getApcaContrast(29, 29, 31, r, g, b)));
+    }
+
+    if (!Number.isFinite(whiteContrast))
+        whiteContrast = 0;
+    if (!Number.isFinite(darkContrast))
+        darkContrast = 0;
+
+    // Same polarity threshold as the clock/date so both widgets agree.
+    const useDarkForeground = darkContrast > whiteContrast + 1.0;
+    const bestContrast = Math.max(whiteContrast, darkContrast);
+    const shadowAlpha = bestContrast < 45
+        ? clamp01((45 - bestContrast) / 45) * 0.35
+        : 0;
+
+    return {
+        useDarkForeground,
+        primary: useDarkForeground ? { ...CLOCK_DARK_TEXT } : { ...CLOCK_LIGHT_TEXT },
+        secondary: useDarkForeground ? { ...CLOCK_DARK_DATE } : { ...CLOCK_LIGHT_DATE },
+        warning: useDarkForeground ? { r: 155, g: 28, b: 24 } : { r: 255, g: 180, b: 171 },
+        shadowAlpha,
+        shadowColor: useDarkForeground ? { ...CLOCK_LIGHT_TEXT } : { r: 0, g: 0, b: 0 },
+        whiteContrast,
+        darkContrast,
+    };
+}
+
+const _backdropForegroundCache = new WeakMap();
+const _chipForegroundCache = new WeakMap();
+
+function getCachedForegroundPalette(cache, color, key, compute) {
+    if (!color || typeof color !== 'object')
+        return compute();
+    let byKey = cache.get(color);
+    if (!byKey) {
+        byKey = new Map();
+        cache.set(color, byKey);
+    }
+    if (byKey.has(key))
+        return byKey.get(key);
+    const palette = compute();
+    byKey.set(key, palette);
+    return palette;
+}
+
+/**
+ * Foreground palette for text directly over the lockscreen wallpaper
+ * (username, unlock hint, messages, Caps Lock/PAM labels).
+ */
+export function resolveBackdropForegroundPalette(color) {
+    return getCachedForegroundPalette(_backdropForegroundCache, color, 'backdrop', () => {
+        const bg = extractSampleColor(color);
+        return resolveForegroundPaletteFromBackgrounds([bg]);
+    });
+}
+
+/** Foreground palette for a single concrete surface color (e.g. button fill). */
+export function resolveSolidForegroundPalette(color) {
+    return resolveForegroundPaletteFromBackgrounds([{
+        r: clamp255(color?.r ?? 0),
+        g: clamp255(color?.g ?? 0),
+        b: clamp255(color?.b ?? 0),
+    }]);
+}
+
+/**
+ * Effective surfaces behind the password pill. Matches PromptStyling's
+ * tonal/acrylic compositing so contrast is calculated against what is visible,
+ * not the raw wallpaper sample.
+ */
+function getPromptChipSurfaces(color, { isFocused = false, vibrancyMode = null, live = false } = {}) {
+    if (!color)
+        return [{ r: 40, g: 40, b: 40 }];
+
+    const mode = vibrancyMode ?? color.vibrancyMode ?? 'tonal';
+    const isSolid = !live && (mode === 'tonal' || mode === 'less');
+    const visualState = color.visualState ?? color;
+
+    if (isSolid) {
+        const veilAlpha = getPromptDimVeilAlpha(visualState);
+        const dimFactor = isFocused ? 1.0 : (1.0 - veilAlpha);
+        const dim = c => ({
+            r: clamp255((c?.r ?? 0) * dimFactor),
+            g: clamp255((c?.g ?? 0) * dimFactor),
+            b: clamp255((c?.b ?? 0) * dimFactor),
+        });
+
+        if (color.start && color.end && color.direction && color.direction !== 'none') {
+            const start = dim(color.start);
+            const end = dim(color.end);
+            if (start.r !== end.r || start.g !== end.g || start.b !== end.b)
+                return [start, end];
+            return [start];
+        }
+        return [dim(color)];
+    }
+
+    // Acrylic/live: raw sampled backdrop + adaptive tint overlay, then the
+    // unfocused inset veil used by PromptStyling's box-shadow.
+    const raw = extractSampleColor(color);
+    const tint = resolveAdaptiveAcrylicChipTint(color, isFocused);
+    let surface = blendOverOpaque(raw, tint, tint.alpha);
+    if (!isFocused) {
+        const veilAlpha = getPromptDimVeilAlpha(visualState);
+        surface = blendOverOpaque(surface, { r: 0, g: 0, b: 0 }, veilAlpha);
+    }
+    return [surface];
+}
+
+function composePillSurface(raw, tint, veilAlpha = 0) {
+    let surface = blendOverOpaque(raw, tint, tint.alpha);
+    if (veilAlpha > 0)
+        surface = blendOverOpaque(surface, { r: 0, g: 0, b: 0 }, veilAlpha);
+    return surface;
+}
+
+function getPillVisibility(surface, raw) {
+    return Math.abs(getApcaContrast(
+        surface.r, surface.g, surface.b,
+        raw.r, raw.g, raw.b
+    ));
+}
+
+/**
+ * Strengthens a bright-wallpaper pill tint only as far as needed to keep the
+ * pill distinguishable from the wallpaper. Dark-wallpaper callers never reach
+ * this path, so their existing translucent style stays byte-identical.
+ */
+function ensurePillVisibility(raw, baseTint, { veilAlpha = 0, minContrast = PROMPT_PILL_VISIBILITY_APCA } = {}) {
+    if (!baseTint)
+        return null;
+
+    const evaluate = (r, g, b, alpha) => {
+        const tint = {
+            r: clamp255(r),
+            g: clamp255(g),
+            b: clamp255(b),
+            alpha: clamp01(alpha),
+        };
+        const surface = composePillSurface(raw, tint, veilAlpha);
+        return {
+            tint,
+            contrast: getPillVisibility(surface, raw),
+        };
+    };
+
+    const base = evaluate(baseTint.r, baseTint.g, baseTint.b, baseTint.alpha);
+    if (base.contrast >= minContrast)
+        return base.tint;
+
+    // First deepen the existing hue-preserving tint. If even black at the
+    // base alpha is not enough (neutral bright wallpapers), raise the alpha.
+    const darkAtBaseAlpha = evaluate(0, 0, 0, baseTint.alpha);
+    if (darkAtBaseAlpha.contrast >= minContrast) {
+        let lo = 0;
+        let hi = 1;
+        for (let i = 0; i < 10; i++) {
+            const mid = (lo + hi) / 2;
+            const candidate = evaluate(
+                baseTint.r * (1 - mid),
+                baseTint.g * (1 - mid),
+                baseTint.b * (1 - mid),
+                baseTint.alpha
+            );
+            if (candidate.contrast >= minContrast)
+                hi = mid;
+            else
+                lo = mid;
+        }
+        return evaluate(
+            baseTint.r * (1 - hi),
+            baseTint.g * (1 - hi),
+            baseTint.b * (1 - hi),
+            baseTint.alpha
+        ).tint;
+    }
+
+    const max = evaluate(0, 0, 0, 1);
+    if (max.contrast < minContrast)
+        return max.tint;
+
+    let lo = baseTint.alpha;
+    let hi = 1;
+    for (let i = 0; i < 10; i++) {
+        const mid = (lo + hi) / 2;
+        const candidate = evaluate(0, 0, 0, mid);
+        if (candidate.contrast >= minContrast)
+            hi = mid;
+        else
+            lo = mid;
+    }
+    return evaluate(0, 0, 0, hi).tint;
+}
+
+/**
+ * Lockscreen-only adaptive acrylic tint. Keeps the original tint on dark
+ * wallpapers and strengthens bright-wallpaper pills just enough to remain
+ * visible. GDM's getAcrylicChipBackground() intentionally keeps using the
+ * unmodified legacy tint.
+ */
+export function resolveAdaptiveAcrylicChipTint(color, isFocused = false) {
+    const key = `adaptiveAcrylicTint|${isFocused ? 1 : 0}`;
+    return getCachedForegroundPalette(_chipForegroundCache, color, key, () => {
+        const baseTint = getAcrylicChipTint(color, isFocused);
+        const visualState = color?.visualState ?? color;
+        const isBright = visualState?.useInverse ?? visualState?.isBrightSample ?? false;
+        if (!isBright)
+            return baseTint;
+
+        // Evaluate the fill itself rather than the inset edge shadow: the
+        // shadow only accents the rim and must not hide a pill that is
+        // effectively transparent across its center.
+        const raw = extractSampleColor(color);
+        const minContrast = PROMPT_PILL_VISIBILITY_APCA + (isFocused ? 6 : 0);
+        return ensurePillVisibility(raw, baseTint, { minContrast });
+    });
+}
+
+export function getAdaptiveAcrylicChipBackground(color, isFocused = false) {
+    const tint = resolveAdaptiveAcrylicChipTint(color, isFocused);
+    return `rgba(${tint.r}, ${tint.g}, ${tint.b}, ${tint.alpha.toFixed(3)})`;
+}
+
+/**
+ * Lockscreen-only adaptive fill for the classic WACK pill. Returns null on
+ * dark wallpapers so the stylesheet's existing translucent white pill remains
+ * untouched. On bright wallpapers returns a tint that keeps the pill visible.
+ */
+export function resolveAdaptiveWackPillTint(color, options = {}) {
+    const isFocused = Boolean(options.isFocused);
+    const key = `wackFill|${isFocused ? 1 : 0}`;
+    return getCachedForegroundPalette(_chipForegroundCache, color, key, () => {
+        const visualState = color?.visualState ?? color;
+        const isBright = visualState?.useInverse ?? visualState?.isBrightSample ?? false;
+        if (!isBright)
+            return null;
+
+        const raw = extractSampleColor(color);
+        const baseTint = getAcrylicChipTint(color, isFocused);
+        const minContrast = PROMPT_PILL_VISIBILITY_APCA + (isFocused ? 6 : 0);
+        return ensurePillVisibility(raw, baseTint, { minContrast });
+    });
+}
+
+export function getAdaptiveWackPillBackground(color, options = {}) {
+    const tint = resolveAdaptiveWackPillTint(color, options);
+    if (!tint)
+        return null;
+    return `rgba(${tint.r}, ${tint.g}, ${tint.b}, ${tint.alpha.toFixed(3)})`;
+}
+
+/**
+ * Foreground palette for the password pill itself (entry text, placeholder,
+ * indicators, eye control). Cached per color object and visual state.
+ */
+export function resolveChipForegroundPalette(color, options = {}) {
+    const isFocused = Boolean(options.isFocused);
+    const live = Boolean(options.live);
+    const vibrancyMode = options.vibrancyMode ?? color?.vibrancyMode ?? 'tonal';
+    const key = `chip|${isFocused ? 1 : 0}|${live ? 1 : 0}|${vibrancyMode}`;
+    return getCachedForegroundPalette(_chipForegroundCache, color, key, () => {
+        const surfaces = getPromptChipSurfaces(color, { isFocused, vibrancyMode, live });
+        return resolveForegroundPaletteFromBackgrounds(surfaces);
+    });
+}
+
+export function getPromptEntryTextStyle(foregroundPalette, isFocused = false) {
+    if (!foregroundPalette?.useDarkForeground)
+        return '';
+    const color = CLOCK_DARK_TEXT;
+    const alpha = isFocused ? 1.0 : 0.92;
+    return ` color: rgba(${color.r}, ${color.g}, ${color.b}, ${alpha.toFixed(2)}) !important;`;
+}
+
+/**
+ * Foreground palette for the classic (WACK) password pill, whose surface is
+ * the stylesheet's translucent light tint over the wallpaper rather than the
+ * sampled tonal/acrylic chip used by Cupertino.
+ */
+export function resolveWackPromptForegroundPalette(color, options = {}) {
+    const isFocused = Boolean(options.isFocused);
+    const key = `wack|${isFocused ? 1 : 0}`;
+    return getCachedForegroundPalette(_chipForegroundCache, color, key, () => {
+        const raw = extractSampleColor(color);
+        const adaptiveTint = resolveAdaptiveWackPillTint(color, { isFocused });
+        const surface = adaptiveTint
+            ? composePillSurface(raw, adaptiveTint)
+            : blendOverOpaque(
+                raw,
+                { r: 236, g: 236, b: 236 },
+                isFocused ? 0.18 : 0.12
+            );
+        return resolveForegroundPaletteFromBackgrounds([surface]);
+    });
+}
+
+export function getPromptPlaceholderStyle(foregroundPalette) {
+    if (!foregroundPalette?.useDarkForeground)
+        return '';
+    const color = foregroundPalette.secondary ?? CLOCK_DARK_DATE;
+    return `color: rgba(${color.r}, ${color.g}, ${color.b}, 0.82) !important;`;
+}
+
+export function getPromptIndicatorStyle(foregroundPalette, role = 'icon') {
+    if (!foregroundPalette?.useDarkForeground)
+        return '';
+    const color = foregroundPalette.secondary ?? CLOCK_DARK_DATE;
+    if (role === 'badge') {
+        return `color: rgba(${color.r}, ${color.g}, ${color.b}, 0.86) !important; border-color: rgba(${color.r}, ${color.g}, ${color.b}, 0.45) !important;`;
+    }
+    const alpha = role === 'eye' ? 0.85 : 0.88;
+    return `color: rgba(${color.r}, ${color.g}, ${color.b}, ${alpha.toFixed(2)}) !important;`;
 }
 
 
@@ -853,9 +1210,10 @@ export function getNotifCardBackground(color, useInverse = false, progress = 0) 
  * @param {boolean} [isFocused=false]
  * @returns {string} e.g. "rgba(r, g, b, a)"
  */
-export function getAcrylicChipBackground(color, isFocused = false) {
-    if (!color)
-        return isFocused ? 'rgba(255, 255, 255, 0.160)' : 'rgba(255, 255, 255, 0.113)';
+export function getAcrylicChipTint(color, isFocused = false) {
+    if (!color) {
+        return { r: 255, g: 255, b: 255, alpha: isFocused ? 0.16 : 0.1125 };
+    }
 
     const vs = color.visualState ?? color;
     const isBrightHue = color.isBrightHue ?? vs.isBrightHue ?? false;
@@ -875,7 +1233,7 @@ export function getAcrylicChipBackground(color, isFocused = false) {
         if (isFocused)
             alpha = Math.min(0.75, alpha + 0.05);
 
-        return `rgba(${darkened.r}, ${darkened.g}, ${darkened.b}, ${alpha.toFixed(3)})`;
+        return { r: darkened.r, g: darkened.g, b: darkened.b, alpha };
     } else if (isInv) {
         let blendAlpha = vs.overlay?.alpha ?? vs.blendAlpha;
         if (blendAlpha == null) {
@@ -888,11 +1246,16 @@ export function getAcrylicChipBackground(color, isFocused = false) {
         if (isFocused)
             darkAlpha = Math.min(PROMPT_INVERSE_ALPHA_CEILING + 0.05, darkAlpha + 0.04);
 
-        return `rgba(0, 0, 0, ${darkAlpha.toFixed(3)})`;
+        return { r: 0, g: 0, b: 0, alpha: darkAlpha };
     }
 
     const baseAlpha = isFocused ? 0.16 : 0.1125;
-    return `rgba(255, 255, 255, ${baseAlpha.toFixed(3)})`;
+    return { r: 255, g: 255, b: 255, alpha: baseAlpha };
+}
+
+export function getAcrylicChipBackground(color, isFocused = false) {
+    const tint = getAcrylicChipTint(color, isFocused);
+    return `rgba(${tint.r}, ${tint.g}, ${tint.b}, ${tint.alpha.toFixed(3)})`;
 }
 
 /**

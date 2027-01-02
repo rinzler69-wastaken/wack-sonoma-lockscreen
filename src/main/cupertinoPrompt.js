@@ -5,11 +5,16 @@ import Pango from 'gi://Pango';
 import St from 'gi://St';
 import * as UserWidget from 'resource:///org/gnome/shell/ui/userWidget.js';
 import { VERTICAL_BOX } from './mainUtils.js';
-import { getPromptBlendOverlay, getUserLabelStyle, getHintTextStyle } from './colorUtils.js';
+import {
+    getPromptBlendOverlay,
+    getUserLabelStyle,
+    getHintTextStyle,
+    resolveBackdropForegroundPalette,
+} from './colorUtils.js';
 
 export const WackCupertinoRestPrompt = GObject.registerClass(
     class WackCupertinoRestPrompt extends St.BoxLayout {
-        _init(user, extension) {
+        _init(user, extension, options = {}) {
             super._init({
                 style_class: 'login-dialog-prompt-layout',
                 ...VERTICAL_BOX,
@@ -19,12 +24,15 @@ export const WackCupertinoRestPrompt = GObject.registerClass(
             });
 
             this._extension = extension;
+            this._adaptiveForeground = Boolean(options?.adaptiveForeground);
+            this._lastBackdropPalette = null;
             this._avatarButton = null;
             this._currentText = '';
             this._currentCount = 0;
             this._lastAvatarColor = null;
             this._lastVisualState = null;
             this._lastClockAlpha = null;
+            this._disposed = false;
 
             this._userWell = new St.Bin({
                 x_expand: true,
@@ -60,30 +68,37 @@ export const WackCupertinoRestPrompt = GObject.registerClass(
             this.add_child(this._hintBoxWrapper);
 
             this._user = null;
-            this.connectObject('destroy', () => {
-                if (this._user) {
-                    this._user.disconnectObject(this);
-                    this._user = null;
-                }
-                if (this._avatarButton) {
-                    const avatar = this._avatarButton.get_child();
-                    if (avatar && avatar._wackOrigUpdate) {
-                        avatar.update = avatar._wackOrigUpdate;
-                        delete avatar._wackOrigUpdate;
-                    }
-                    this._avatarButton.disconnectObject(this);
-                    this._avatarButton = null;
-                }
-                this._hintBox = null;
-                this._hintBoxWrapper = null;
-                this._hintLabel = null;
-                this._userWell = null;
-            }, this);
-
             this.setUser(user);
         }
 
+        dispose() {
+            if (this._disposed)
+                return;
+            this._disposed = true;
+            if (this._user) {
+                this._user.disconnectObject(this);
+                this._user = null;
+            }
+            if (this._avatarButton) {
+                const avatar = this._avatarButton.get_child();
+                if (avatar && avatar._wackOrigUpdate) {
+                    avatar.update = avatar._wackOrigUpdate;
+                    delete avatar._wackOrigUpdate;
+                }
+                this._avatarButton.disconnectObject(this);
+                this._avatarButton = null;
+            }
+            if (this._hintBox)
+                this._hintBox.remove_all_transitions();
+            this._hintBox = null;
+            this._hintBoxWrapper = null;
+            this._hintLabel = null;
+            this._userWell = null;
+        }
+
         setUser(user) {
+            if (this._disposed)
+                return;
             if (this._user) {
                 this._user.disconnectObject(this);
                 this._user = null;
@@ -151,26 +166,61 @@ export const WackCupertinoRestPrompt = GObject.registerClass(
         }
 
         _applyUserLabelStyle() {
+            if (this._disposed)
+                return;
             const userWidget = this._userWell ? this._userWell.get_child() : null;
             const label = userWidget ? userWidget._label : null;
             if (!label) return;
-            if (this._lastVisualState || this._lastClockAlpha != null) {
-                const styleArg = this._lastVisualState !== null && this._lastVisualState !== undefined
-                    ? this._lastVisualState : this._lastClockAlpha;
-                label.set_style(getUserLabelStyle(styleArg));
+
+            if (!this._adaptiveForeground) {
+                label.set_style('color: rgba(255, 255, 255, 0.9) !important;');
+                return;
             }
+
+            const visualState = this._lastVisualState
+                ?? this._extension?._lastPromptColor
+                ?? null;
+            const alpha = this._lastClockAlpha
+                ?? this._extension?._lastClockAlpha
+                ?? null;
+            if (!visualState && alpha == null) {
+                // Keep the theme default until a wallpaper sample is available.
+                label.set_style(null);
+                return;
+            }
+
+            let palette = this._lastBackdropPalette;
+            if (visualState && !palette) {
+                palette = resolveBackdropForegroundPalette(visualState);
+                this._lastBackdropPalette = palette;
+            }
+            const styleArg = visualState ?? alpha;
+            label.set_style(getUserLabelStyle(
+                styleArg,
+                palette,
+                { explicitLightColor: true }
+            ));
         }
 
         _applyHintLabelStyle() {
-            if (!this._hintLabel) return;
+            if (this._disposed || !this._hintLabel) return;
             if (this._lastVisualState || this._lastClockAlpha != null) {
-                this._hintLabel.set_style(getHintTextStyle(this._lastVisualState, this._lastClockAlpha));
+                this._hintLabel.set_style(getHintTextStyle(
+                    this._lastVisualState,
+                    this._lastClockAlpha,
+                    this._adaptiveForeground ? this._lastBackdropPalette : null
+                ));
             }
         }
 
         updateVisuals(promptColor, alpha = null) {
-            if (promptColor)
+            if (this._disposed)
+                return;
+            if (promptColor) {
                 this._lastVisualState = promptColor;
+                if (this._adaptiveForeground)
+                    this._lastBackdropPalette = resolveBackdropForegroundPalette(promptColor);
+            }
             if (alpha != null)
                 this._lastClockAlpha = alpha;
 
@@ -189,6 +239,8 @@ export const WackCupertinoRestPrompt = GObject.registerClass(
         }
 
         updateAvatarVibrancy(avatarColor) {
+            if (this._disposed)
+                return;
             if (avatarColor)
                 this._lastAvatarColor = avatarColor;
             const color = this._lastAvatarColor;
@@ -235,23 +287,29 @@ export const WackCupertinoRestPrompt = GObject.registerClass(
 
 
         setHintText(text) {
+            if (this._disposed)
+                return;
             this._currentText = text ?? '';
             this._updateHintLabel();
         }
 
         setNotifCount(count) {
+            if (this._disposed)
+                return;
             this._currentCount = count ?? 0;
             this._updateHintLabel();
         }
 
         setHint(text, count = 0) {
+            if (this._disposed)
+                return;
             this._currentText = text ?? '';
             this._currentCount = count ?? 0;
             this._updateHintLabel();
         }
 
         _updateHintLabel() {
-            if (!this._hintLabel) return;
+            if (this._disposed || !this._hintLabel) return;
 
             // Invalidate StLabel's cached shadow pipeline (st_label_set_text clears text_shadow_pipeline)
             this._hintLabel.text = '';

@@ -136,6 +136,14 @@
     padding-left: 4px;
 }
 
+/* GNOME 51 lockscreen: keep the indicator compact so the placeholder does not
+   jump far when Caps Lock / layout badges appear. Scoped to .unlock-dialog so
+   GDM keeps its existing styling. */
+.unlock-dialog .wack-password-indicators.wack-compact-indicators {
+    spacing: 2px;
+    padding-left: 0;
+}
+
 .wack-caps-lock-icon {
     icon-size: 14px;
     color: rgba(255, 255, 255, 0.85);
@@ -232,12 +240,12 @@
     spacing: 5px !important;
 }
 
-/* Rest state: label at full size */
+/* Rest state: label at full size. Color comes from getUserLabelStyle so the
+   name follows the adaptive wallpaper polarity (white or graphite). */
 .wack-cupertino-rest .user-widget-label {
     font-size: 19px !important;
     font-weight: 600 !important;
     letter-spacing: 0 !important;
-    color: rgba(255, 255, 255, 0.9) !important;
 }
 
 /* Prompt state: label suppressed */
@@ -463,6 +471,16 @@
     min-height: 0 !important;
     margin-top: -1px !important;
     spacing: 0 !important;
+}
+
+/* Cupertino lockscreen: match the PAM alert spacing below the pill. Keep this
+   scoped to .unlock-dialog so GDM keeps its existing warning placement. */
+.unlock-dialog .wack-cupertino-prompt .caps-lock-warning-label {
+    margin-top: 10px !important;
+}
+
+.unlock-dialog .wack-cupertino-prompt .caps-lock-warning-label.wack-caps-warning-hidden {
+    margin-top: 0 !important;
 }
 
 .unlock-dialog .login-dialog-message,

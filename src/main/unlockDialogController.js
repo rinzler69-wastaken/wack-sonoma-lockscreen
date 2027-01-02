@@ -48,7 +48,8 @@ class UnlockSequenceController {
 
         this.state = UnlockSequenceState.PREPARING;
 
-        if (Main.panel) {
+        if (Main.panel && Main.panel.get_stage()) {
+            Main.panel.remove_all_transitions();
             Main.panel.ease({
                 opacity: 0,
                 duration: CUPERTINO_UNLOCK_PANEL_FADE,
@@ -72,7 +73,7 @@ class UnlockSequenceController {
         const mode = Clutter.AnimationMode.EASE_OUT_QUAD;
         const panel = Main.panel;
 
-        if (panel) {
+        if (panel && panel.get_stage()) {
             panel.remove_all_transitions();
             const panelHeight = panel.height || 60;
             panel.translation_y = -panelHeight;
@@ -80,7 +81,7 @@ class UnlockSequenceController {
             panel.ease({ translation_y: 0, duration, mode });
         }
 
-        if (capturedSnapshots.length > 0)
+        if (capturedSnapshots.length > 0 && lockDialogGroup)
             this._createWindowFadeActors(capturedSnapshots, dialog, lockDialogGroup, duration, mode);
 
         const clockLayoutMgr = this._extension._clockLayoutManager;
@@ -92,7 +93,8 @@ class UnlockSequenceController {
 
         const actorsToFade = [clockWrapper, hintContainer, this._extension._mainBox, customOverlay, ...liveWrappers].filter(a => a != null);
         actorsToFade.forEach(actor => {
-            actor.ease({ opacity: 0, duration, mode });
+            if (actor.get_stage && actor.get_stage())
+                actor.ease({ opacity: 0, duration, mode });
         });
 
         this.finishTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, duration, () => {
@@ -186,11 +188,13 @@ class UnlockSequenceController {
 
         origFinish(completeOnce);
 
-        this.finishFallbackId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 1500, () => {
-            this.finishFallbackId = null;
-            completeOnce();
-            return GLib.SOURCE_REMOVE;
-        });
+        if (!completed) {
+            this.finishFallbackId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 1500, () => {
+                this.finishFallbackId = null;
+                completeOnce();
+                return GLib.SOURCE_REMOVE;
+            });
+        }
     }
 
     _completeFinish(onComplete) {
@@ -205,11 +209,14 @@ class UnlockSequenceController {
         }
 
         if (this.windowFadeContainer) {
+            this.windowFadeContainer.remove_all_transitions();
             this.windowFadeContainer.destroy();
             this.windowFadeContainer = null;
         }
 
-        if (this._extension._wallpaperManager && this._extension._wallpaperManager.customWallpaperOverlay) {
+        if ((!this._extension._dialogUnavailable && this._extension._dialog) &&
+            this._extension._wallpaperManager && this._extension._wallpaperManager.customWallpaperOverlay) {
+            this._extension._wallpaperManager.customWallpaperOverlay.remove_all_transitions();
             this._extension._wallpaperManager.customWallpaperOverlay.destroy();
             this._extension._wallpaperManager.customWallpaperOverlay = null;
         }
@@ -231,6 +238,7 @@ class UnlockSequenceController {
         }
 
         if (this.windowFadeContainer) {
+            this.windowFadeContainer.remove_all_transitions();
             this.windowFadeContainer.destroy();
             this.windowFadeContainer = null;
         }
@@ -384,6 +392,9 @@ export class UnlockDialogController {
             () => this._extension._lockscreenMode === 'cupertino');
         this.syncPasswordIndicators(authPrompt);
         syncPasswordEye(authPrompt, this._extension._lockscreenMode === 'cupertino');
+        const palette = this._extension._promptStyling?._lastPromptPalette;
+        if (palette && authPrompt._wackPasswordEye?.setForegroundPalette)
+            authPrompt._wackPasswordEye.setForegroundPalette(palette);
 
         if (this._extension._lockscreenMode === 'cupertino') {
             if (authPrompt._message) {
@@ -410,7 +421,12 @@ export class UnlockDialogController {
             ? this._extension._settings.get_boolean('password-indicators')
             : false;
         if (enabled && !authPrompt._wackIndicators) {
-            authPrompt._wackIndicators = new PasswordIndicators(authPrompt);
+            authPrompt._wackIndicators = new PasswordIndicators(authPrompt, {
+                compactShift: Boolean(authPrompt._entryArea),
+            });
+            const palette = this._extension._promptStyling?._lastPromptPalette;
+            if (palette)
+                authPrompt._wackIndicators.setForegroundStyle(palette);
         } else if (!enabled && authPrompt._wackIndicators) {
             authPrompt._wackIndicators.destroy();
             delete authPrompt._wackIndicators;
@@ -514,7 +530,7 @@ export class UnlockDialogController {
         }
 
         dialog.connectObject('destroy', () => {
-            this.uninstall(dialog);
+            this.onDialogDestroyed();
         }, this);
 
         // Core transition logic intercept
@@ -685,7 +701,23 @@ export class UnlockDialogController {
         };
     }
 
+    onDialogDestroyed() {
+        this.origUpdateBgEffects = null;
+        this.origUpdateBackgrounds = null;
+        this.origUpdateUserSwitchVisibility = null;
+        this.origFinish = null;
+        this.origSetTransitionProgress = null;
+        this.origEnsureAuthPrompt = null;
+        this._unlockSequence.abort();
+        if (global.wack_window_snapshots)
+            delete global.wack_window_snapshots;
+    }
+
     uninstall(dialog) {
+        if (!dialog || this._extension._dialogUnavailable) {
+            this.onDialogDestroyed();
+            return;
+        }
         if (dialog && this.origUpdateBackgrounds) {
             dialog._updateBackgrounds = this.origUpdateBackgrounds;
             this.origUpdateBackgrounds = null;

@@ -10,7 +10,7 @@ import {
     TIME_LABEL_HEIGHT_FALLBACK,
     centerClockLabel,
 } from './constants.js';
-import { getHintTextStyle } from './colorUtils.js';
+import { getHintTextStyle, resolveBackdropForegroundPalette } from './colorUtils.js';
 
 export class ClockLayoutManager {
     constructor(extension) {
@@ -80,18 +80,26 @@ export class ClockLayoutManager {
             visible: false,
         });
         if (this._extension?._lastPromptColor || this._extension?._lastClockAlpha != null) {
-            this.overflowLabel.set_style(getHintTextStyle(this._extension._lastPromptColor, this._extension._lastClockAlpha));
+            const palette = this._extension._lastPromptColor
+                ? resolveBackdropForegroundPalette(this._extension._lastPromptColor)
+                : null;
+            this.overflowLabel.set_style(getHintTextStyle(
+                this._extension._lastPromptColor,
+                this._extension._lastClockAlpha,
+                palette
+            ));
         }
         this.overflowActive = false;
         this.hintContainer.add_child(this.overflowLabel);
     }
 
     updateHintStyle(promptColor, alpha) {
+        const palette = promptColor ? resolveBackdropForegroundPalette(promptColor) : null;
         if (this.overflowLabel) {
-            this.overflowLabel.set_style(getHintTextStyle(promptColor, alpha));
+            this.overflowLabel.set_style(getHintTextStyle(promptColor, alpha, palette));
         }
         if (this.hint) {
-            this.hint.set_style(getHintTextStyle(promptColor, alpha));
+            this.hint.set_style(getHintTextStyle(promptColor, alpha, palette));
         }
     }
 

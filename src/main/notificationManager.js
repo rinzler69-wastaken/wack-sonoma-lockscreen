@@ -21,9 +21,9 @@ export class NotificationManager {
     constructor(extension) {
         this._extension = extension;
         this._lastPlayingPlayer = null;
-        this._playerSignalIds = new Map();
+        this._playerSignals = new Set();
         this._playerActorIds = new Map();
-        this._cardVisSignalIds = new Map();
+        this._cardVisActors = new Set();
         this._notifBox = null;
         this._origUpdateVisibility = null;
         this._useInverse = false;
@@ -186,23 +186,23 @@ export class NotificationManager {
 
         this._playerActorIds.set(actor, player);
 
-        if (this._playerSignalIds.has(player)) {
+        if (this._playerSignals.has(player)) {
             if (player.status === 'Playing')
                 this._lastPlayingPlayer = player;
             return;
         }
 
         let prevStatus = player.status;
-        const id = player.connect('changed', () => {
+        player.connectObject('changed', () => {
             const newStatus = player.status;
             if (newStatus === 'Playing' && prevStatus !== 'Playing')
                 this._lastPlayingPlayer = player;
             prevStatus = newStatus;
             if (this._notifBox === nb)
                 this.enforceCardLimit(nb);
-        });
+        }, this);
 
-        this._playerSignalIds.set(player, id);
+        this._playerSignals.add(player);
         if (player.status === 'Playing')
             this._lastPlayingPlayer = player;
     }
@@ -345,15 +345,15 @@ export class NotificationManager {
                     if (player) {
                         this._trackMediaPlayer(nb, player, actor);
                     } else {
-                        const visId = actor.connect('notify::visible', () => {
+                        actor.connectObject('notify::visible', () => {
                             if (!this._extension) return;
                             this._extension._idleAdd(GLib.PRIORITY_DEFAULT_IDLE, () => {
                                 if (!this._extension) return GLib.SOURCE_REMOVE;
                                 this.enforceCardLimit(nb);
                                 return GLib.SOURCE_REMOVE;
                             });
-                        });
-                        this._cardVisSignalIds.set(actor, visId);
+                        }, this);
+                        this._cardVisActors.add(actor);
                     }
                     this.enforceCardLimit(nb);
                     this._extension._updateCupertinoRestState();
@@ -361,14 +361,14 @@ export class NotificationManager {
                 });
             },
             'child-removed', (container, actor) => {
-                if (this._cardVisSignalIds.has(actor)) {
-                    actor.disconnect(this._cardVisSignalIds.get(actor));
-                    this._cardVisSignalIds.delete(actor);
+                if (this._cardVisActors.has(actor)) {
+                    actor.disconnectObject(this);
+                    this._cardVisActors.delete(actor);
                 }
                 const player = this._playerActorIds.get(actor) ?? this._getMediaPlayer(nb, actor);
-                if (player && this._playerSignalIds.has(player)) {
-                    player.disconnect(this._playerSignalIds.get(player));
-                    this._playerSignalIds.delete(player);
+                if (player && this._playerSignals.has(player)) {
+                    player.disconnectObject(this);
+                    this._playerSignals.delete(player);
                 }
                 this._playerActorIds.delete(actor);
 
@@ -531,9 +531,18 @@ export class NotificationManager {
         this._extension._overflowLabel.set_position(x, y);
     }
 
+    onDialogDestroyed() {
+        this._notifBox = null;
+        this._origUpdateVisibility = null;
+        this._playerSignals.clear();
+        this._playerActorIds.clear();
+        this._cardVisActors.clear();
+        this._lastPlayingPlayer = null;
+    }
+
     teardownNotifBlur() {
         const nb = this._notifBox;
-        const dialogGone = this._extension ? this._extension._dialogUnavailable : true;
+        const dialogGone = this._extension ? (this._extension._dialogUnavailable || !this._extension._dialog) : true;
         if (nb && !dialogGone) {
             nb.opacity = 255;
 
@@ -558,20 +567,22 @@ export class NotificationManager {
             }
         }
 
-        if (this._playerSignalIds) {
-            for (const [player, id] of this._playerSignalIds.entries())
-                player.disconnect(id);
-            this._playerSignalIds.clear();
+        if (this._playerSignals) {
+            if (!dialogGone) {
+                for (const player of this._playerSignals)
+                    player.disconnectObject(this);
+            }
+            this._playerSignals.clear();
         }
         if (this._playerActorIds)
             this._playerActorIds.clear();
 
-        if (this._cardVisSignalIds) {
+        if (this._cardVisActors) {
             if (!dialogGone) {
-                for (const [actor, id] of this._cardVisSignalIds.entries())
-                    actor.disconnect(id);
+                for (const actor of this._cardVisActors)
+                    actor.disconnectObject(this);
             }
-            this._cardVisSignalIds.clear();
+            this._cardVisActors.clear();
         }
 
         this._notifBox = null;
