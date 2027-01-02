@@ -5,7 +5,7 @@
 [![Stars](https://img.shields.io/github/stars/rinzler69-wastaken/wack-sonoma-lockscreen?style=flat&color=yellow)](https://github.com/rinzler69-wastaken/wack-sonoma-lockscreen/stargazers)
 [![License](https://img.shields.io/badge/license-GPL--3.0-blue)](https://github.com/rinzler69-wastaken/wack-sonoma-lockscreen/blob/master/LICENSE)
 [![Version](https://img.shields.io/badge/dynamic/regex?url=https%3A%2F%2Fraw.githubusercontent.com%2Frinzler69-wastaken%2Fwack-sonoma-lockscreen%2Fmain%2Fmetadata.json&search=%22version-name%22%3A%5Cs*%22(%5B%5E%22%5Cs%5D%2B)&replace=%241&label=version)](https://github.com/rinzler69-wastaken/wack-sonoma-lockscreen/blob/main/metadata.json)
-![GNOME Version](https://img.shields.io/badge/GNOME-46--50-77767B?logo=gnome&logoColor=white)
+![GNOME Version](https://img.shields.io/badge/GNOME-46--51-77767B?logo=gnome&logoColor=white)
 
 A GNOME Shell extension that brings a macOS Sonoma-inspired lock screen experience to your GNOME Desktop — with two full layout modes, wallpaper-adaptive theming, GDM login screen support, and a growing collection of thoughtful quality-of-life features.
 
@@ -41,8 +41,10 @@ A full macOS Sonoma lockscreen reconstruction. The clock stays persistent at the
 - **Locale-Aware Date Formatting** — Respects your `LC_TIME` locale for date display, with a graceful fallback chain.
 - **Centered Clock Constraints** — Clock labels use `Clutter.AlignConstraint` for reliable centering across resolutions and fractional scaling.
 - **Clock Customisation** — Pick the time's font weight (Light → Heavy), override 12/24-hour format on the lockscreen, and optionally tint the clock and date with a light shade of the sampled wallpaper colour.
+- **Live Lockscreen Preview** — Preferences include a 16:9 preview of the clock, date, and compact Cupertino prompt that follows the current lockscreen wallpaper.
 
 ### Blur & Visual Polish
+- **Adaptive Wallpaper Contrast** — Lockscreen text, prompt pill, messages, warnings, indicators, and controls automatically switch between light and dark styling based on wallpaper brightness, keeping the prompt pill visible even on bright wallpapers.
 - **Focus-Aware Blur (LEGACY MODE)** — Background stays sharp at rest; blur fades in when the password prompt is active, keeping focus on authentication.
 - **Notification Card Blur** — Individual notification cards carry their own adaptive blur, crossfading with the prompt blur so text stays legible regardless of wallpaper.
 - **Notification Limit** — Caps visible cards at 3, appending a subtle "N+ more" indicator to prevent clutter.
@@ -97,7 +99,9 @@ Both axes use eased cubic curves for a polished feel. Disabled in Cupertino Mode
 
 ---
 
-## [PRO] GDM Login Screen Expansion
+## [BETA] [PRO] GDM Login Screen Expansion
+
+> **BETA:** GDM Expansion is currently open in **BETA mode**. Features may change or have rough edges across GNOME and GDM updates.
 
 <p align="center">
   <img src="screenshots/gdm.webp" width="85%" />
@@ -173,7 +177,7 @@ Pairs well with:
 
 ## Install / Update (one-step Makefile)
 
-**Prerequisites:** `make`, `rsync`, `python3`, `gettext`, GNOME Shell 46–50.
+**Prerequisites:** `make`, `rsync`, `python3`, `gettext`, GNOME Shell 46–51.
 
 ```bash
 git clone https://github.com/rinzler69-wastaken/wack-sonoma-lockscreen.git
@@ -213,13 +217,13 @@ make enable
 - **Wallpaper Colour Pipeline:** Decodes the wallpaper pixbuf scaled to the prompt-region dimensions, runs a chroma-weighted hue-bin dominant colour extraction, then converts through WCAG relative luminance → CIE L\* perceptual lightness → APCA contrast to decide between three prompt tinting paths: vibrant hue, hue-preserving darken, or inverted neutral.
 - **Persistent Cache:** Alpha and prompt colour results are stored in structured JSON and image cache files within `/var/tmp/wack/`. Stale cache entries are automatically evicted.
 - **Cross-Session Sync:** A `CrossSessionManager` running in the unlock-dialog session writes wallpaper path, colour metadata, and key settings to `/var/tmp/wack/shared/` so the GDM session (which has no access to your user settings) can pick them up.
-- **GNOME ESModule era:** Built for GNOME 45–50 (the `gi://` import era). No legacy `imports.*` anywhere.
+- **GNOME ESModule era:** Built for GNOME 46–51 (the `gi://` import era). No legacy `imports.*` anywhere.
 
 ---
 
 ## Compatibility
 
-Developed and tested on **GNOME 50** (Fedora). Backward compatibility tested down to **GNOME 46** via GNOME Boxes VMs. Known issue: GNOME 49 + NVIDIA (works fine on GNOME 49 without NVIDIA). Feel free to open an issue if you encounter bugs, or clone and contribute!
+Developed and tested on **GNOME 51** and **GNOME 50** (Fedora). Backward compatibility tested down to **GNOME 46** via GNOME Boxes VMs. Known issue: GNOME 49 + NVIDIA (works fine on GNOME 49 without NVIDIA). Feel free to open an issue if you encounter bugs, or clone and contribute!
 
 ---
 
