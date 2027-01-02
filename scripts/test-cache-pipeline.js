@@ -1131,6 +1131,9 @@ assert(mainUtilsText.includes('if (!actor)\n        return;'), 'mainUtils handle
 const refreshedExtText = new TextDecoder().decode(Gio.File.new_for_path('extension.js').load_contents(null)[1]);
 assert(!refreshedExtText.includes('restPrompt?.get_stage?.()'), 'extension.js does not gate restPrompt on get_stage');
 assert(!refreshedExtText.includes('validRestPrompt'), 'extension.js has no leftover validRestPrompt reference');
+assert(refreshedExtText.includes("dialog.connectObject('captured-event'"), 'extension.js captures rest keys on the dialog for GNOME 51');
+assert(!refreshedExtText.includes("global.stage.connect('captured-event'"), 'extension.js does not rely on stage captured-event under the lock screen modal grab');
+assert(!refreshedExtText.includes('event.get_source()'), 'extension.js does not use get_source for key events');
 
 const refreshedUnlockCtrlText = new TextDecoder().decode(Gio.File.new_for_path('src/main/unlockDialogController.js').load_contents(null)[1]);
 assert(refreshedUnlockCtrlText.includes('_runSnapshotAnimation('), 'unlockDialogController extracts snapshot animation phase');
