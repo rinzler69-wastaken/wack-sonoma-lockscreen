@@ -17,7 +17,7 @@ import { GdmAvatarManager } from './gdmAvatarManager.js';
 import { GdmAnimationController } from './gdmAnimationController.js';
 import { GdmPowerButtons } from './gdmPowerButtons.js';
 import { GdmAuthState, GdmAuthStateController } from './gdmAuthState.js';
-import { PasswordIndicators, connectFailureShake, syncPasswordEye, destroyPasswordEye } from '../main/passwordField.js';
+import { connectFailureShake, syncPasswordEye, destroyPasswordEye } from '../main/passwordField.js';
 
 const MESSAGE_PROMPT_GAP = 48;
 
@@ -40,7 +40,6 @@ export class GdmManager {
         this._avatarManager = new GdmAvatarManager(this);
         this._animController = new GdmAnimationController(this);
         this._powerButtons = new GdmPowerButtons(this);
-        this._passwordIndicators = null;
         this._authState = new GdmAuthStateController(this);
 
         this._origEnsureUnlockDialog = null;
@@ -693,15 +692,6 @@ export class GdmManager {
         else
             Main.panel.remove_style_class_name('wack-status-corner');
 
-        const authPrompt = this._dialog?._authPrompt;
-        const indicators = meta?.passwordIndicators ?? (this._settings ? this._settings.get_boolean('password-indicators') : true);
-        if (indicators && !this._passwordIndicators && authPrompt) {
-            this._passwordIndicators = new PasswordIndicators(authPrompt);
-        } else if (!indicators && this._passwordIndicators) {
-            this._passwordIndicators.destroy();
-            this._passwordIndicators = null;
-        }
-
         const clock = this._clockManager ? this._clockManager.clock : null;
         if (clock) {
             let clockWeight = 'semibold';
@@ -778,8 +768,6 @@ export class GdmManager {
         this._promptStyling.teardown();
         this._avatarManager.teardown(!dialogAlive);
         this._powerButtons.teardown();
-        this._passwordIndicators?.destroy();
-        this._passwordIndicators = null;
         if (dialogAlive && dialog?._authPrompt)
             destroyPasswordEye(dialog._authPrompt);
         Main.panel.remove_style_class_name('wack-status-corner');

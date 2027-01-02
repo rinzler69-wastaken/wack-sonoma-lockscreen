@@ -66,12 +66,6 @@ msgstr "Konfigurasi"
 msgid "General"
 msgstr "Umum"
 
-msgid "Password Field Indicators"
-msgstr "Indikator Kolom Kata Sandi"
-
-msgid "Show Caps Lock and keyboard layout icons inside the password field."
-msgstr "Tampilkan ikon Caps Lock dan tata letak keyboard di dalam kolom kata sandi."
-
 msgid "Cursor Blinking"
 msgstr "Kedipan Kursor"
 

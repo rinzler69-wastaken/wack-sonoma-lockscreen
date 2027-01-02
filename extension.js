@@ -539,7 +539,6 @@ export default class WackLockscreenClockExtension extends Extension {
             'changed::clock-format', syncClockOptions,
             'changed::clock-tint', syncClockOptions,
             'changed::status-corner', syncStatusCorner,
-            'changed::password-indicators', () => this._unlockDialogController?.syncPasswordIndicators(),
             this
         );
     }

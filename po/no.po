@@ -66,12 +66,6 @@ msgstr "Konfigurasjon"
 msgid "General"
 msgstr "Generelt"
 
-msgid "Password Field Indicators"
-msgstr "Indikatorer i passordfeltet"
-
-msgid "Show Caps Lock and keyboard layout icons inside the password field."
-msgstr "Vis Caps Lock- og tastaturoppsettikoner i passordfeltet."
-
 msgid "Cursor Blinking"
 msgstr "Blinkende skrivemerke"
 

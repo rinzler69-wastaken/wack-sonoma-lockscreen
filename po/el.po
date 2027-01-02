@@ -66,12 +66,6 @@ msgstr "Ρυθμίσεις"
 msgid "General"
 msgstr "Γενικά"
 
-msgid "Password Field Indicators"
-msgstr "Δείκτες πεδίου κωδικού πρόσβασης"
-
-msgid "Show Caps Lock and keyboard layout icons inside the password field."
-msgstr "Εμφάνιση εικονιδίων Caps Lock και διάταξης πληκτρολογίου μέσα στο πεδίο κωδικού."
-
 msgid "Cursor Blinking"
 msgstr "Αναλαμπή δρομέα"
 

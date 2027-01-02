@@ -66,12 +66,6 @@ msgstr "कॉन्फ़िगरेशन"
 msgid "General"
 msgstr "सामान्य"
 
-msgid "Password Field Indicators"
-msgstr "पासवर्ड फ़ील्ड संकेतक"
-
-msgid "Show Caps Lock and keyboard layout icons inside the password field."
-msgstr "पासवर्ड फ़ील्ड के अंदर Caps Lock और कीबोर्ड लेआउट आइकन दिखाएं।"
-
 msgid "Cursor Blinking"
 msgstr "कर्सर ब्लिंक करना"
 

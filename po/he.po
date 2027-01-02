@@ -66,12 +66,6 @@ msgstr "הגדרות"
 msgid "General"
 msgstr "כללי"
 
-msgid "Password Field Indicators"
-msgstr "מחווני שדה סיסמה"
-
-msgid "Show Caps Lock and keyboard layout icons inside the password field."
-msgstr "הצגת סמלי Caps Lock ופריסת מקלדת בתוך שדה הסיסמה."
-
 msgid "Cursor Blinking"
 msgstr "הבהוב סמן"
 

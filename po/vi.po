@@ -66,12 +66,6 @@ msgstr "Cấu hình"
 msgid "General"
 msgstr "Chung"
 
-msgid "Password Field Indicators"
-msgstr "Chỉ báo trường mật khẩu"
-
-msgid "Show Caps Lock and keyboard layout icons inside the password field."
-msgstr "Hiển thị biểu tượng Caps Lock và bố cục bàn phím bên trong trường mật khẩu."
-
 msgid "Cursor Blinking"
 msgstr "Nhấp nháy con trỏ"
 

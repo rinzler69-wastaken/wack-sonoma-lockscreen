@@ -726,7 +726,6 @@ export class GdmThemeStore {
             clockWeight: this._settings ? this._settings.get_string('clock-weight') : 'semibold',
             clockTint: this._settings ? this._settings.get_boolean('clock-tint') : false,
             statusCorner: this._settings ? this._settings.get_boolean('status-corner') : true,
-            passwordIndicators: this._settings ? this._settings.get_boolean('password-indicators') : true,
             systemActions: defaultActions,
             backgroundDimmer: defaultDimmer,
             dateStyle: this._settings ? (this._settings.get_string('date-style') || 'full') : 'full',

@@ -66,12 +66,6 @@ msgstr "Yapılandırma"
 msgid "General"
 msgstr "Genel"
 
-msgid "Password Field Indicators"
-msgstr "Parola Alanı Göstergeleri"
-
-msgid "Show Caps Lock and keyboard layout icons inside the password field."
-msgstr "Parola alanında Caps Lock ve klavye düzeni simgelerini gösterir."
-
 msgid "Cursor Blinking"
 msgstr "İmleç Yanıp Sönmesi"
 

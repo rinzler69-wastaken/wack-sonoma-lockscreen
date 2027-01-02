@@ -66,12 +66,6 @@ msgstr "Настройка"
 msgid "General"
 msgstr "Общие"
 
-msgid "Password Field Indicators"
-msgstr "Индикаторы в поле ввода пароля"
-
-msgid "Show Caps Lock and keyboard layout icons inside the password field."
-msgstr "Отображать значки Caps Lock и раскладки клавиатуры внутри поля ввода пароля."
-
 msgid "Cursor Blinking"
 msgstr "Мигание курсора"
 

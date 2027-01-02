@@ -1116,9 +1116,9 @@ assert(wallpaperMgrText.includes('_armRefresh(seconds) {\n        this._stopRefr
 
 const passwordFieldSrc = Gio.File.new_for_path('src/main/passwordField.js').load_contents(null)[1];
 const passwordFieldText = new TextDecoder().decode(passwordFieldSrc);
-assert(passwordFieldText.includes("this._entry.connectObject('notify::mapped'"), 'passwordField hooks mapped state to sync caps and layout');
-assert(passwordFieldText.includes('destroy(restoreEntry = true) {\n        // Always disconnect signals regardless of _box state'), 'passwordField disconnects signals unconditionally in destroy');
-assert(passwordFieldText.includes('if (this._entry)\n            this._entry.disconnectObject(this);'), 'passwordField disconnects _entry cleanly');
+assert(!passwordFieldText.includes('class PasswordIndicators'), 'passwordField no longer defines password field indicators');
+assert(!passwordFieldText.includes('_wackIndicators'), 'passwordField has no password indicator wiring');
+assert(passwordFieldText.includes('class PasswordEyeControl'), 'passwordField retains the password visibility eye control');
 
 const cupertinoPromptSrc = Gio.File.new_for_path('src/main/cupertinoPrompt.js').load_contents(null)[1];
 const cupertinoPromptText = new TextDecoder().decode(cupertinoPromptSrc);

@@ -66,12 +66,6 @@ msgstr "Configuratie"
 msgid "General"
 msgstr "Algemeen"
 
-msgid "Password Field Indicators"
-msgstr "Wachtwoordveldpictogrammen"
-
-msgid "Show Caps Lock and keyboard layout icons inside the password field."
-msgstr "Toon Caps Lock- en toetsenbordindelingspictogrammen in het wachtwoordveld."
-
 msgid "Cursor Blinking"
 msgstr "Knipperende cursor"
 

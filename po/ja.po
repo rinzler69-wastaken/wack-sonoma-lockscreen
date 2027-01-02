@@ -66,12 +66,6 @@ msgstr "設定"
 msgid "General"
 msgstr "一般"
 
-msgid "Password Field Indicators"
-msgstr "パスワード入力欄のインジケーター"
-
-msgid "Show Caps Lock and keyboard layout icons inside the password field."
-msgstr "パスワード入力欄内に Caps Lock とキーボードレイアウトのアイコンを表示します。"
-
 msgid "Cursor Blinking"
 msgstr "カーソルの点滅"
 

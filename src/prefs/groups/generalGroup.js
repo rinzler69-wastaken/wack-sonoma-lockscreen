@@ -39,13 +39,6 @@ export function buildGeneralGroup(settings, window, _, settingsSignalIds) {
         title: _('General'),
     });
 
-    const passwordIndicatorsRow = new Adw.SwitchRow({
-        title: _('Password Field Indicators'),
-        subtitle: _('Show Caps Lock and keyboard layout icons inside the password field.'),
-    });
-    settings.bind('password-indicators', passwordIndicatorsRow, 'active', Gio.SettingsBindFlags.DEFAULT);
-    generalGroup.add(passwordIndicatorsRow);
-
     const cursorBlinkRow = new Adw.ActionRow({
         title: _('Cursor Blinking'),
         subtitle: _('Enable or disable text cursor blinking in the password field.'),
